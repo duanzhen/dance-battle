@@ -15,6 +15,7 @@ import com.dance.street.game.domain.vo.TMatchVo;
 import com.dance.street.game.domain.vo.MatchRoundScoreVo;
 import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchParticipant;
+import com.dance.street.game.domain.TMatchReferee;
 import com.dance.street.game.domain.TMatchRound;
 import com.dance.street.game.domain.TCompetitor;
 import com.dance.street.game.domain.TReferee;
@@ -22,6 +23,7 @@ import com.dance.street.game.domain.TRoundScore;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
+import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TMatchRoundMapper;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
@@ -49,6 +51,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Collection;
@@ -72,6 +75,7 @@ public class TMatchServiceImpl implements ITMatchService {
 
     private final TMatchMapper baseMapper;
     private final TMatchParticipantMapper matchParticipantMapper;
+    private final TMatchRefereeMapper matchRefereeMapper;
     private final TCompetitorMapper competitorMapper;
     private final TMatchRoundMapper matchRoundMapper;
     private final TRoundScoreMapper roundScoreMapper;
@@ -353,8 +357,28 @@ public class TMatchServiceImpl implements ITMatchService {
         Map<Long, List<TRoundScore>> scoresByRound = allScores.stream()
             .collect(Collectors.groupingBy(TRoundScore::getRoundId));
 
-        List<Long> refereeIds = allScores.stream()
-            .map(TRoundScore::getRefereeId).filter(Objects::nonNull).distinct().toList();
+        // 应到评委:场次级绑定优先,没有时回落到赛段级。未开始打分也要作为列占位,
+        // 不能等第一条 round_score 落库后才从实际分数里推断评委。
+        Map<Long, List<Long>> stageRefereeIds = refereeStageService.getRefereeIdsByStageIds(stageIds);
+        List<TMatchReferee> matchRefereeRows = matchIds.isEmpty() ? List.of()
+            : matchRefereeMapper.selectList(Wrappers.<TMatchReferee>lambdaQuery()
+                .in(TMatchReferee::getMatchId, matchIds));
+        Map<Long, List<Long>> matchRefereeIdsByMatch = matchRefereeRows.stream()
+            .filter(r -> r.getMatchId() != null && r.getRefereeId() != null)
+            .collect(Collectors.groupingBy(TMatchReferee::getMatchId,
+                Collectors.mapping(TMatchReferee::getRefereeId, Collectors.toList())));
+        Map<Long, List<Long>> expectedRefereeIdsByMatch = new HashMap<>();
+        for (TMatchVo vo : perCompetitorMatches) {
+            List<Long> matchBound = matchRefereeIdsByMatch.getOrDefault(vo.getId(), List.of());
+            List<Long> expected = matchBound.isEmpty()
+                ? stageRefereeIds.getOrDefault(vo.getStageId(), List.of())
+                : matchBound;
+            expectedRefereeIdsByMatch.put(vo.getId(), expected.stream().filter(Objects::nonNull).distinct().toList());
+        }
+
+        Set<Long> refereeIds = new LinkedHashSet<>();
+        allScores.stream().map(TRoundScore::getRefereeId).filter(Objects::nonNull).forEach(refereeIds::add);
+        expectedRefereeIdsByMatch.values().forEach(refereeIds::addAll);
         Map<Long, String> refereeNameById = refereeIds.isEmpty() ? Map.of()
             : refereeMapper.selectByIds(refereeIds).stream()
                 .collect(Collectors.toMap(TReferee::getId, TReferee::getName, (a, b) -> a));
@@ -383,7 +407,8 @@ public class TMatchServiceImpl implements ITMatchService {
                         .filter(s -> Objects.equals(s.getCompetitorId(), cid))
                         .toList();
                 MatchRoundScoreVo item = buildPerCompetitorRoundItem(round, cid, rs,
-                    nameById, numberById, p, refereeNameById, rankStage, rankRc);
+                    nameById, numberById, p, refereeNameById,
+                    expectedRefereeIdsByMatch.getOrDefault(vo.getId(), List.of()), rankStage, rankRc);
                 // 展示序号取入场顺序(上场第几位),round 序号不再等于人
                 item.setRoundSequence(p.getDisplaySlotIndex());
                 roundScores.add(item);
@@ -405,6 +430,7 @@ public class TMatchServiceImpl implements ITMatchService {
                                                           Map<Long, String> numberById,
                                                           TMatchParticipant p,
                                                           Map<Long, String> refereeNameById,
+                                                          List<Long> expectedRefereeIds,
                                                           boolean rankStage,
                                                           RuleConfigHolder rankRc) {
         MatchRoundScoreVo item = new MatchRoundScoreVo();
@@ -426,14 +452,16 @@ public class TMatchServiceImpl implements ITMatchService {
                     }
                     byReferee.merge(s.getRefereeId() == null ? 0L : s.getRefereeId(), s.getScore(), BigDecimal::add);
                 }
-                byReferee.forEach((refId, refScore) -> {
+                LinkedHashSet<Long> orderedReferees = new LinkedHashSet<>(expectedRefereeIds);
+                orderedReferees.addAll(byReferee.keySet());
+                for (Long refId : orderedReferees) {
                     MatchRoundScoreVo.RefereeScore ref = new MatchRoundScoreVo.RefereeScore();
                     ref.setRefereeId(refId);
                     ref.setRefereeName(refereeNameById.get(refId));
-                    ref.setScore(refScore);
-                    ref.setScored(true);
+                    ref.setScore(byReferee.get(refId));
+                    ref.setScored(byReferee.containsKey(refId));
                     refScores.add(ref);
-                });
+                }
             } else {
                 for (TRoundScore s : scores) {
                     if (s.getScore() == null) {
@@ -447,15 +475,30 @@ public class TMatchServiceImpl implements ITMatchService {
                     ref.setScored(true);
                     refScores.add(ref);
                 }
+                Set<Long> scoredRefereeIds = refScores.stream()
+                    .map(MatchRoundScoreVo.RefereeScore::getRefereeId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+                for (Long refId : expectedRefereeIds) {
+                    if (refId == null || scoredRefereeIds.contains(refId)) {
+                        continue;
+                    }
+                    MatchRoundScoreVo.RefereeScore ref = new MatchRoundScoreVo.RefereeScore();
+                    ref.setRefereeId(refId);
+                    ref.setRefereeName(refereeNameById.get(refId));
+                    ref.setScored(false);
+                    refScores.add(ref);
+                }
             }
         }
+        boolean hasSubmittedScore = refScores.stream().anyMatch(ref -> Boolean.TRUE.equals(ref.getScored()));
         item.setScore(rankStage
             ? (p == null ? null : p.getScoreValue())
-            : (refScores.isEmpty() ? null : sum));
+            : (hasSubmittedScore ? sum : null));
         item.setRefereeScores(refScores.isEmpty() ? null : refScores);
         if (rankStage) {
             // 排名赛:按维度输出各子项聚合分(与 MultiDimStrategy 第一步「同维度多裁判合并」同口径)
-            item.setDimensions(buildDimensionScores(scores, rankRc, refereeNameById));
+            item.setDimensions(buildDimensionScores(scores, rankRc, refereeNameById, expectedRefereeIds));
         }
         if (p != null && p.getOutcomeStatus() != null) {
             item.setOutcomeStatus(p.getOutcomeStatus());
@@ -469,7 +512,8 @@ public class TMatchServiceImpl implements ITMatchService {
      */
     private List<MatchRoundScoreVo.DimensionScore> buildDimensionScores(List<TRoundScore> scores,
                                                                         RuleConfigHolder rc,
-                                                                        Map<Long, String> refereeNameById) {
+                                                                        Map<Long, String> refereeNameById,
+                                                                        List<Long> expectedRefereeIds) {
         ScoringConfig sc = rc != null ? rc.getScoring() : null;
         AggregateRuleEnum refRule = AggregateRuleEnum.fromCode(sc != null ? sc.getRefereeAggregateRule() : null);
         BigDecimal trimRatio = sc != null ? sc.getTrimRatio() : null;
@@ -493,13 +537,15 @@ public class TMatchServiceImpl implements ITMatchService {
                 if (d == null || StringUtils.isBlank(d.getKey()) || !used.add(d.getKey())) {
                     continue;
                 }
-                out.add(dimensionItem(d.getKey(), d.getName(), byDim.get(d.getKey()), refRule, trimRatio, refereeNameById));
+                out.add(dimensionItem(d.getKey(), d.getName(), byDim.get(d.getKey()), refRule, trimRatio,
+                    refereeNameById, expectedRefereeIds));
             }
         }
         // 配置之外的维度(异常/旧数据)追加在末尾,避免丢分
         for (Map.Entry<String, List<TRoundScore>> e : byDim.entrySet()) {
             if (used.add(e.getKey())) {
-                out.add(dimensionItem(e.getKey(), e.getKey(), e.getValue(), refRule, trimRatio, refereeNameById));
+                out.add(dimensionItem(e.getKey(), e.getKey(), e.getValue(), refRule, trimRatio,
+                    refereeNameById, expectedRefereeIds));
             }
         }
         return out;
@@ -507,34 +553,36 @@ public class TMatchServiceImpl implements ITMatchService {
 
     private MatchRoundScoreVo.DimensionScore dimensionItem(String key, String name, List<TRoundScore> rows,
                                                            AggregateRuleEnum refRule, BigDecimal trimRatio,
-                                                           Map<Long, String> refereeNameById) {
+                                                           Map<Long, String> refereeNameById,
+                                                           List<Long> expectedRefereeIds) {
         MatchRoundScoreVo.DimensionScore d = new MatchRoundScoreVo.DimensionScore();
         d.setKey(key);
         d.setName(name);
-        if (rows == null || rows.isEmpty()) {
-            return d;
-        }
         // 同一裁判同一维度先合并(正常写路径已覆盖,这里兜底重复行)
         Map<Long, BigDecimal> byReferee = new LinkedHashMap<>();
-        for (TRoundScore s : rows) {
-            if (s.getScore() == null) {
-                continue;
+        if (rows != null) {
+            for (TRoundScore s : rows) {
+                if (s.getScore() == null) {
+                    continue;
+                }
+                byReferee.merge(s.getRefereeId() == null ? 0L : s.getRefereeId(), s.getScore(), BigDecimal::add);
             }
-            byReferee.merge(s.getRefereeId() == null ? 0L : s.getRefereeId(), s.getScore(), BigDecimal::add);
         }
-        if (byReferee.isEmpty()) {
-            return d;
+        if (!byReferee.isEmpty()) {
+            d.setScore(ScoreAggregator.aggregate(new ArrayList<>(byReferee.values()), refRule, trimRatio));
         }
-        d.setScore(ScoreAggregator.aggregate(new ArrayList<>(byReferee.values()), refRule, trimRatio));
+
+        LinkedHashSet<Long> orderedReferees = new LinkedHashSet<>(expectedRefereeIds);
+        orderedReferees.addAll(byReferee.keySet());
         List<MatchRoundScoreVo.RefereeScore> refScores = new ArrayList<>();
-        byReferee.forEach((refId, score) -> {
+        for (Long refId : orderedReferees) {
             MatchRoundScoreVo.RefereeScore ref = new MatchRoundScoreVo.RefereeScore();
             ref.setRefereeId(refId);
             ref.setRefereeName(refereeNameById.get(refId));
-            ref.setScore(score);
-            ref.setScored(true);
+            ref.setScore(byReferee.get(refId));
+            ref.setScored(byReferee.containsKey(refId));
             refScores.add(ref);
-        });
+        }
         d.setRefereeScores(refScores);
         return d;
     }

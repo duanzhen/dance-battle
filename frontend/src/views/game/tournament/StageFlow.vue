@@ -542,7 +542,7 @@ const defaultConfigs: Record<StageMode, any> = {
       type: 'MULTI_DIM',
       matchMode: 'RANKING',
       refereeAggregateRule: 'SUM',
-      aggregateRule: 'WEIGHTED',
+      aggregateRule: 'SUM',
       trimRatio: 0.1,
       dimensions: [
         { key: 'TECH', name: '技术', weight: 40, maxScore: 10 },
@@ -818,7 +818,7 @@ const handleCreateStage = async (stageMode: StageMode, name: string, status: str
           type: 'MULTI_DIM',
           matchMode: 'RANKING',
           refereeAggregateRule: 'SUM',
-          aggregateRule: 'WEIGHTED',
+          aggregateRule: 'SUM',
           trimRatio: 0.1,
           dimensions: [
             { key: 'TECH', name: '技术', weight: 40, maxScore: 10 },

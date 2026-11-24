@@ -523,18 +523,37 @@
                 v-if="currentStage?.stageMode === 'KNOCKOUT'"
                 class="flex items-center justify-center gap-2 mb-1.5 text-[10px]"
               >
-                <div v-if="match.status === 'PENDING'" class="flex items-center gap-1">
+                <el-popover
+                  v-if="match.status === 'PENDING'"
+                  :visible="formatPopoverByMatch[String(match.id)] === true"
+                  trigger="click"
+                  placement="bottom"
+                  :width="72"
+                  :show-arrow="false"
+                  popper-class="mc-bo-popover"
+                  @update:visible="(visible: boolean) => setMatchFormatPopover(match, visible)"
+                >
+                  <template #reference>
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[9px] font-bold border transition-colors active:scale-95"
+                      :class="matchFormatButtonClass(match, selectedMatchFormat(match))"
+                      title="切换本场 BO"
+                    >
+                      {{ selectedMatchFormat(match) }}
+                      <ChevronDown class="w-3 h-3" />
+                    </button>
+                  </template>
                   <button
-                    v-for="opt in knockoutFormatOptions"
+                    v-for="opt in otherKnockoutFormatOptions(match)"
                     :key="opt"
                     type="button"
-                    @click.stop="handleChangeMatchFormat(match, opt)"
-                    class="px-1.5 py-0.5 rounded text-[9px] font-bold border transition-colors active:scale-95"
-                    :class="matchFormatButtonClass(match, opt)"
+                    @click.stop="selectMatchFormat(match, opt)"
+                    class="block w-full px-2 py-1.5 rounded text-[10px] font-bold text-neutral-300 hover:bg-neutral-800 hover:text-white transition-colors"
                   >
                     {{ opt }}
                   </button>
-                </div>
+                </el-popover>
                 <span v-else class="text-neutral-500">BO{{ match.bestOf || 1 }} · 第{{ match.currentGame }}ROUND</span>
                 <span v-if="(match.bestOf || 1) > 1 && match.status !== 'PENDING'" class="font-mono font-bold">
                   <span :class="sideColorClass('LEFT')">{{ match.seriesLeftWins || 0 }}</span>
@@ -1012,7 +1031,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
-import { Layers, Play, CircleCheck, ChevronRight, TimerReset, Swords } from 'lucide-vue-next';
+import { Layers, Play, CircleCheck, ChevronDown, ChevronRight, TimerReset, Swords } from 'lucide-vue-next';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useWebHaptics } from 'web-haptics/vue';
 import logo from '@/assets/logo/logo.png';
@@ -1872,6 +1891,7 @@ type KnockoutFormatOption = (typeof knockoutFormatOptions)[number];
 
 /** 待开始卡片上临时选中的本场 BO;点开始时才传给接口,不提前写库 */
 const pendingFormatByMatch = ref<Record<string, KnockoutFormatOption>>({});
+const formatPopoverByMatch = ref<Record<string, boolean>>({});
 
 const parseStageFormat = (stage?: Stage | null): KnockoutFormatOption => {
   try {
@@ -1910,10 +1930,25 @@ const matchFormatButtonClass = (match: MatchInfo, opt: KnockoutFormatOption) => 
     : 'bg-neutral-700 text-neutral-200 border-neutral-600';
 };
 
+const otherKnockoutFormatOptions = (match: MatchInfo) => knockoutFormatOptions.filter((opt) => opt !== selectedMatchFormat(match));
+
+const setMatchFormatPopover = (match: MatchInfo, visible: boolean) => {
+  formatPopoverByMatch.value = {
+    ...formatPopoverByMatch.value,
+    [String(match.id)]: visible
+  };
+};
+
 /** 只改本场卡片上的本地选择,开始时再传入接口 */
 const handleChangeMatchFormat = (match: MatchInfo, format: KnockoutFormatOption) => {
   if (match.status !== 'PENDING') return;
   pendingFormatByMatch.value = { ...pendingFormatByMatch.value, [String(match.id)]: format };
+};
+
+/** Popover 中选择其他 BO:更新本场临时格式并收起浮层 */
+const selectMatchFormat = (match: MatchInfo, format: KnockoutFormatOption) => {
+  handleChangeMatchFormat(match, format);
+  setMatchFormatPopover(match, false);
 };
 
 const handleStartMatch = async (match: MatchInfo) => {
@@ -2292,6 +2327,7 @@ const handlePublish = async (match: MatchInfo) => {
 };
 
 watch(selectedStageId, (newId) => {
+  formatPopoverByMatch.value = {};
   if (newId) {
     loadMatchesForStage(newId);
   } else {
@@ -2353,5 +2389,14 @@ onUnmounted(() => {
 
 :deep(*)::-webkit-scrollbar {
   display: none;
+}
+
+:global(.mc-bo-popover.el-popover.el-popper) {
+  min-width: 72px;
+  padding: 4px;
+  border-color: #404040;
+  background: #171717;
+  color: #e5e5e5;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 </style>

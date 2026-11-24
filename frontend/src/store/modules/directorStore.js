@@ -1131,7 +1131,14 @@ export const useDirectorStore = defineStore('director', () => {
     if (type === 'SCORE_DETAIL') {
       defaultName = `评分详情 ${currentScene.value.widgets.length + 1}`;
       // 不绑定场次/选手:导播台点击选手后再选择推送到哪个组件,目标只存在 Redis
-      dataConfig = { showAvatar: true, showPlayerName: true, roundAvatar: true };
+      dataConfig = {
+        showAvatar: true,
+        showPlayerName: true,
+        roundAvatar: true,
+        avatarSize: 180,
+        avatarX: 50,
+        avatarY: 34
+      };
       defaultWidth = 800;
       defaultHeight = 560;
     }

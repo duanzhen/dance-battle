@@ -50,8 +50,13 @@
               </div>
               <div class="flex-1">
                 <input
-                  v-model="widget.name"
+                  v-model="widgetName"
                   :disabled="isLocked"
+                  @focus="beginWidgetRename"
+                  @change="commitWidgetRename"
+                  @blur="endWidgetRename"
+                  @keydown.enter.prevent="commitWidgetRename"
+                  @keydown.esc.prevent="cancelWidgetRename"
                   class="w-full bg-transparent text-sm font-bold text-white focus:outline-none border-b border-transparent focus:border-amber-500 disabled:opacity-40 disabled:cursor-not-allowed"
                 />
                 <!-- <div class="text-[10px] text-neutral-500">ID: {{ widget.id }}</div> -->
@@ -169,6 +174,8 @@
                   @update:showVotePanel="handleUpdateProp('showVotePanel', $event)"
                   @update:avatarBgColor="handleUpdateProp('avatarBgColor', $event)"
                   @update:avatarSize="handleUpdateProp('avatarSize', $event)"
+                  @update:avatarX="handleUpdateProp('avatarX', $event)"
+                  @update:avatarY="handleUpdateProp('avatarY', $event)"
                   @update:playerGap="handleUpdateProp('playerGap', $event)"
                   @update:roundAvatar="handleUpdateProp('roundAvatar', $event)"
                   @update:showPlayerName="handleUpdateProp('showPlayerName', $event)"
@@ -505,6 +512,80 @@ const widgetComponentMap = {
 const widget = computed(() => store.selectedWidget);
 const scene = computed(() => store.currentScene);
 const isLocked = computed(() => widget.value?.locked === true);
+
+// 名称使用独立草稿,失焦/回车时再落库;直接 v-model 到 store 只改本地对象,
+// 刷新后会丢名称(评分详情组件列表也会继续显示旧名)。
+const widgetName = ref('');
+let renameTargetId: string | null = null;
+let renameOriginalName = '';
+let renameSession = 0;
+let renameCommitChain: Promise<void> = Promise.resolve();
+
+watch(
+  () => [store.selectedWidgetId, widget.value?.name] as const,
+  ([selectedId, name]) => {
+    if (renameTargetId != null && String(renameTargetId) === String(selectedId)) return;
+    if (renameTargetId != null) {
+      renameSession += 1;
+      renameTargetId = null;
+    }
+    widgetName.value = name || '';
+  },
+  { immediate: true }
+);
+
+const beginWidgetRename = () => {
+  if (!widget.value || isLocked.value) return;
+  renameSession += 1;
+  renameTargetId = String(widget.value.id);
+  renameOriginalName = widget.value.name || '';
+  widgetName.value = renameOriginalName;
+};
+
+const endWidgetRename = () => {
+  renameTargetId = null;
+};
+
+const cancelWidgetRename = () => {
+  renameSession += 1;
+  widgetName.value = renameOriginalName;
+  renameTargetId = null;
+};
+
+const commitWidgetRename = async () => {
+  const targetId = renameTargetId || (widget.value ? String(widget.value.id) : null);
+  if (!targetId) return;
+
+  const originalName = renameOriginalName;
+  const nextName = String(widgetName.value || '').trim();
+  const session = renameSession;
+  if (!nextName) {
+    widgetName.value = originalName;
+    ElMessage.warning('组件名称不能为空');
+    return;
+  }
+  if (nextName === originalName) {
+    widgetName.value = originalName;
+    return;
+  }
+
+  renameCommitChain = renameCommitChain.then(async () => {
+    try {
+      await store.updateWidget(targetId, { name: nextName });
+      if (renameSession === session) renameOriginalName = nextName;
+      if (renameSession === session && widget.value && String(widget.value.id) === targetId) {
+        widgetName.value = nextName;
+      }
+      emit('widgetUpdated');
+    } catch (e) {
+      if (renameSession === session && widget.value && String(widget.value.id) === targetId) {
+        widgetName.value = originalName;
+      }
+      notifyError(e, '组件重命名失败');
+    }
+  });
+  return renameCommitChain;
+};
 
 // 解析 widget 的 dataConfig 为 props
 const widgetProps = computed(() => {

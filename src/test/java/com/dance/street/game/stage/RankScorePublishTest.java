@@ -215,6 +215,42 @@ class RankScorePublishTest {
             .getCircles().get(0).getCompetitors().get(0).getScoreValue());
     }
 
+    /** 排名赛尚未打分时,场次详情也要按已配置维度 × 应到评委返回完整占位网格。 */
+    @Test
+    void rankStageShowsUnscoredDimensionPlaceholdersForAssignedReferees() {
+        Long tid = newTournament("排名赛未打分占位");
+        var stage = newRankStage(tid, "排名占位", 2, 1, "AUTO");
+        Long judgeA = assignReferee(tid, stage.getId(), "裁判A");
+        TReferee judgeB = new TReferee();
+        judgeB.setTournamentId(tid);
+        judgeB.setName("裁判B");
+        refereeMapper.insert(judgeB);
+        StageRefereeBo refs = new StageRefereeBo();
+        refs.setTournamentId(tid);
+        refs.setStageId(stage.getId());
+        refs.setRefereeIds(List.of(judgeA, judgeB.getId()));
+        refereeStageService.assignReferees(refs);
+        insertPending(tid, stage.getId(), "选手1", "1", 1);
+        insertPending(tid, stage.getId(), "选手2", "2", 2);
+
+        lifecycleService.startStage(stage.getId());
+        TMatch match = matchesOf(stage.getId()).get(0);
+        MatchRoundScoreVo row = directorMatch(stage.getId(), match.getId()).getRoundScores().get(0);
+
+        assertNull(row.getScore(), "未打分时不应伪造总分");
+        assertEquals(1, row.getDimensions().size(), "应按评分配置返回维度行");
+        MatchRoundScoreVo.DimensionScore dim = row.getDimensions().get(0);
+        assertEquals("技术", dim.getName());
+        assertNull(dim.getScore(), "未打分时维度聚合分为空");
+        assertEquals(2, dim.getRefereeScores().size(), "两名应到评委都应生成占位格子");
+        assertTrue(dim.getRefereeScores().stream().allMatch(r -> !Boolean.TRUE.equals(r.getScored())),
+            "未打分格子必须标记为未提交");
+        assertTrue(dim.getRefereeScores().stream().allMatch(r -> r.getScore() == null),
+            "未打分格子不应带分数");
+        assertTrue(dim.getRefereeScores().stream().anyMatch(r -> "裁判A".equals(r.getRefereeName())));
+        assertTrue(dim.getRefereeScores().stream().anyMatch(r -> "裁判B".equals(r.getRefereeName())));
+    }
+
     /** BATCH:全部打完自动完成赛段并一次性公布;打完前公共端隐藏分数但标记已打。 */
     @Test
     void batchRankAutoCompletesAndHidesUntilSettled() {

@@ -11,7 +11,7 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TMatchVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.common.MatchFormat;
+import com.dance.street.game.match.MatchFormat;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;

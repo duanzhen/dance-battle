@@ -370,7 +370,7 @@ cd frontend && npm install && npm run dev    # 前端开发模式
 ```text
 dance-battle/
 ├── src/main/java
-│   ├── com/dance/street/game       赛事业务(controller / service / mapper / domain / engine)
+│   ├── com/dance/street/game       赛事业务(controller / stage / roster / match / scoring / mapper / domain / mcp)
 │   └── org/dromara/common          通用框架(核心工具 / mybatis / sse / 缓存等)
 ├── src/main/resources              配置与 Mapper XML
 ├── src/test                        后端测试(集成测试为主,跑在 SQLite 上)

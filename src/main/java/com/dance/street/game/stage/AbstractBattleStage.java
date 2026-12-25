@@ -4,8 +4,6 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.dance.street.game.common.MatchScoreResult;
 import com.dance.street.game.common.OutcomeScore;
 import com.dance.street.game.common.RankCalculator;
-import com.dance.street.game.common.RuleConfigHolder;
-import com.dance.street.game.common.RuleConfigParser;
 import com.dance.street.game.common.ScoreAggregator;
 import com.dance.street.game.common.ScoringConfig;
 import com.dance.street.game.common.SnowflakeJson;
@@ -210,11 +208,11 @@ public abstract class AbstractBattleStage extends AbstractStage {
                                               List<MatchScoreResult> results, List<Long> competitorIds,
                                               LongConsumer completeStageCallback) {
         batchWriteParticipantScores(match.getId(), results, true);
+        setMatchStatus(match.getId(), StageConstants.MATCH_SETTLED);
         boolean stageResultChanged = afterBattleMatchSettled(match, results);
         if (stageResultChanged) {
             rosterService.syncPreAdvance(stage.getId(), competitorIds);
         }
-        setMatchStatus(match.getId(), StageConstants.MATCH_SETTLED);
         matchMapper.update(null, Wrappers.<TMatch>lambdaUpdate()
             .eq(TMatch::getId, match.getId())
             .set(TMatch::getResultJson, null));

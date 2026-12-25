@@ -1,5 +1,6 @@
 package com.dance.street.game.common;
 
+import com.dance.street.game.stage.RuleConfigHolder;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 

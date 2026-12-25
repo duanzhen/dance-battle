@@ -99,7 +99,7 @@ class StageSettlementStrategyTest {
     @Test
     void everyStageModeHasHandlerWithSettle() {
         List<String> uncovered = stageService.uncoveredModes();
-        assertTrue(uncovered.isEmpty(), "以下赛制没有 StageModeHandler: " + uncovered);
+        assertTrue(uncovered.isEmpty(), "以下赛制没有 AbstractStage 实现: " + uncovered);
         for (StageModeEnum mode : StageModeEnum.values()) {
             AbstractStage impl = stageService.stageOf(mode.getCode());
             assertNotNull(impl, "赛制 " + mode.getCode() + " 无实现");

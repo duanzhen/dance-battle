@@ -5,7 +5,7 @@ import lombok.Data;
 import java.math.BigDecimal;
 
 /**
- * 单个参赛方在本场的打分结果(由 ScoringEngine 计算产出,供 Service 回写 TMatchParticipant)。
+ * 单个参赛方在本场的打分结果(由 {@link ScoreAggregator} 计算产出,供赛段回写 TMatchParticipant)。
  *
  * @author duane
  */

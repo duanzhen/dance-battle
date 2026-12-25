@@ -11,8 +11,6 @@ import com.dance.street.game.domain.TStageRosterEntry;
 import com.dance.street.game.domain.vo.PreBracketVo;
 import com.dance.street.game.domain.vo.StageFlowVo;
 import com.dance.street.game.stage.knockout.KnockoutStage;
-import com.dance.street.game.common.RuleConfigHolder;
-import com.dance.street.game.common.RuleConfigParser;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.common.enums.StageModeEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;

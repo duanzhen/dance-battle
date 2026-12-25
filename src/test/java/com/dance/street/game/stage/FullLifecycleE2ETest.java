@@ -25,7 +25,7 @@ import com.dance.street.game.domain.vo.TPlayerVo;
 import com.dance.street.game.domain.vo.TStageRosterVo;
 import com.dance.street.game.domain.vo.TStageVo;
 import com.dance.street.game.domain.vo.TTournamentVo;
-import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.roster.RosterConstants;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.stage.audition.AuditionStage;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
@@ -77,8 +77,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <ul>
  *   <li>赛事列表→新建:{@code ITTournamentService.insertByBo}(带裁判姓名)</li>
- *   <li>赛段流程→添加赛段:{@code ITStageService.insertByBo}(afterStageId 声明挂在哪段之后)</li>
- *   <li>赛段配置面板→保存:{@code ITStageService.updateConfig} + {@code ensureAuditionCircles}
+ *   <li>赛段流程→添加赛段:{@code StageService.insertByBo}(afterStageId 声明挂在哪段之后)</li>
+ *   <li>赛段配置面板→保存:{@code StageService.updateConfig}
  *       (控制器 editConfig 里就是这么串的)</li>
  *   <li>出口配置面板:{@code StageRosterService.addGroups / removeGroup / listByTarget}</li>
  *   <li>选手页建档 + 签到页签到:{@code ITPlayerService.insertByBo / checkIn / editCheckIn}</li>

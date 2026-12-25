@@ -34,13 +34,13 @@ import com.dance.street.game.service.ITRefereeStageService;
 import com.dance.street.game.stage.AbstractStage;
 import com.dance.street.game.stage.audition.AuditionStage;
 import com.dance.street.game.common.DimensionConfig;
-import com.dance.street.game.common.PromotionTarget;
-import com.dance.street.game.common.RuleConfigHolder;
-import com.dance.street.game.common.RuleConfigParser;
-import com.dance.street.game.common.ScorePublishState;
+import com.dance.street.game.stage.PromotionTarget;
+import com.dance.street.game.stage.RuleConfigHolder;
+import com.dance.street.game.stage.RuleConfigParser;
+import com.dance.street.game.match.ScorePublishState;
 import com.dance.street.game.common.ScoringConfig;
 import com.dance.street.game.common.StageConstants;
-import com.dance.street.game.common.MatchFormat;
+import com.dance.street.game.match.MatchFormat;
 import com.dance.street.game.common.enums.AggregateRuleEnum;
 import com.dance.street.game.common.enums.StageModeEnum;
 import com.dance.street.game.common.ScoreAggregator;
@@ -496,7 +496,7 @@ public class TMatchServiceImpl implements ITMatchService {
             : (hasSubmittedScore ? sum : null));
         item.setRefereeScores(refScores.isEmpty() ? null : refScores);
         if (rankStage) {
-            // 排名赛:按维度输出各子项聚合分(与 MultiDimStrategy 第一步「同维度多裁判合并」同口径)
+            // 排名赛:按维度输出各子项聚合分(与 ScoreAggregator 第一步「同维度多裁判合并」同口径)
             item.setDimensions(buildDimensionScores(scores, rankRc, refereeNameById, expectedRefereeIds));
         }
         if (p != null && p.getOutcomeStatus() != null) {
@@ -725,7 +725,7 @@ public class TMatchServiceImpl implements ITMatchService {
     /**
      * 海选:给场次填「本场(本圈/加赛)晋级人数 / 本赛段共晋级人数 / 加赛轮次名」。
      *
-     * <p>口径与结算一致(见 {@code AuditionAdvanceInfoSupport}):正式圈 = 本圈名额,
+     * <p>口径与结算一致(见 {@code AuditionSettler}):正式圈 = 本圈名额,
      * 加赛 = 本圈剩余名额。导播台要在圈卡片上直接告诉 MC "这一场晋级几个人"。</p>
      */
     /**

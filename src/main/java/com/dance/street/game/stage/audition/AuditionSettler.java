@@ -11,8 +11,8 @@ import com.dance.street.game.domain.TMatchRound;
 import com.dance.street.game.domain.TRoundScore;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.vo.StageCompleteVo;
-import com.dance.street.game.common.RuleConfigHolder;
-import com.dance.street.game.common.RuleConfigParser;
+import com.dance.street.game.stage.RuleConfigHolder;
+import com.dance.street.game.stage.RuleConfigParser;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.common.enums.MatchOutcomeEnum;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
@@ -593,7 +593,7 @@ class AuditionSettler {
      * <p><b>小组口径是整条加赛链的根场次(二海)的参与方,不是当前这一级加赛的参与方。</b>
      * 连环加赛里,在上一级(二海)就已经直接晋级的人不在下一级(三海)的名单里;只按当前
      * 场次取小组,他们的原场名次永远写不上,而下一赛段是按「圈内第 1~N 名」取人的
-     * (见 {@code TStageRosterServiceImpl#groupPass})——名次为空就被整段漏掉,
+     * (见 {@code RosterProjector#groupPass})——名次为空就被整段漏掉,
      * 现场表现就是「二海晋级的 2 个人没掉了,只剩三海那 1 个」。</p>
      */
     private void syncTiebreakerOriginalRank(TMatch tbMatch) {

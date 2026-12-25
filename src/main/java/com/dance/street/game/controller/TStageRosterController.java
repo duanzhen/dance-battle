@@ -12,6 +12,7 @@ import com.dance.street.game.domain.vo.RosterPreviewVo;
 import com.dance.street.game.domain.vo.TStageRosterOverrideVo;
 import com.dance.street.game.domain.vo.TStageRosterVo;
 import com.dance.street.game.roster.StageRosterService;
+import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.core.exception.ServiceException;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 赛段名单(roster)管理接口:名单是赛段属性,一律以 stageId 寻址。
@@ -99,7 +101,7 @@ public class TStageRosterController {
     @Log(title = "确认名单", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
     @PostMapping("/{stageId}/roster/apply")
-    public R<Integer> apply(@PathVariable Long stageId) {
+    public R<Integer> apply(@PathVariable Long stageId, @RequestBody(required = false) ApplyBody body) {
         return R.ok(rosterService.applyRoster(stageId));
     }
 
@@ -216,5 +218,11 @@ public class TStageRosterController {
     @PostMapping("/{stageId}/roster/remove")
     public R<RosterPreviewVo> remove(@PathVariable Long stageId, @RequestBody TStageRosterRemoveBo bo) {
         return R.ok(rosterService.removeRosterRows(stageId, bo));
+    }
+
+    /** 旧版整单点选参数,仅用于兼容旧客户端;当前名单以中间层行和来源组为唯一事实。 */
+    @Data
+    public static class ApplyBody {
+        private Map<Long, List<Long>> manualSelections;
     }
 }

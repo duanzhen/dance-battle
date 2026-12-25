@@ -17,7 +17,7 @@ import com.dance.street.game.domain.vo.MatchRoundScoreVo;
 import com.dance.street.game.domain.vo.RefereeMatchVo;
 import com.dance.street.game.domain.vo.RankDetailVo;
 import com.dance.street.game.domain.vo.TMatchVo;
-import com.dance.street.game.common.ScorePublishState;
+import com.dance.street.game.match.ScorePublishState;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;

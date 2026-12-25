@@ -1,8 +1,9 @@
-package com.dance.street.game.common;
+package com.dance.street.game.stage;
 
-import tools.jackson.databind.ObjectMapper;
+import com.dance.street.game.common.SnowflakeJson;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
 
@@ -10,7 +11,7 @@ import java.util.Map;
  * rule_config / promotion_rule JSON 解析工具。
  *
  * <p>使用独立的 Jackson ObjectMapper(不依赖 Spring 上下文 / ruoyi-common-json 的 JsonUtils),
- * 保证 engine 包可独立单元测试。POJO 上的 {@code @JsonIgnoreProperties(ignoreUnknown=true)}
+ * 保证配置解析可脱离 Spring 上下文独立单元测试。POJO 上的 {@code @JsonIgnoreProperties(ignoreUnknown=true)}
  * 保证对前端附加的未知字段向前兼容。</p>
  *
  * <p>rule_config 是后端内部配置 JSON,不需要全局 ObjectMapper 的定制(如 Long→String 防前端精度丢失),

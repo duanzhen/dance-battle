@@ -39,6 +39,18 @@ export const addStage = (data: StageForm) => {
   });
 };
 
+/**
+ * 修改赛段流程(兼容入口)
+ *
+ * 后端只写配置字段,请求里带的链位置等控制字段一律忽略。新代码请用 updateStageConfig。
+ */
+export const updateStage = (data: StageForm) => {
+  return request({
+    url: '/game/stage',
+    method: 'put',
+    data
+  });
+};
 
 /**
  * 修改赛段配置(配置面板唯一入口)

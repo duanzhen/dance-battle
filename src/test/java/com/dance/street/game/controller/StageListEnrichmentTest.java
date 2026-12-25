@@ -19,7 +19,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.bind.annotation.PutMapping;
 
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -87,6 +89,29 @@ class StageListEnrichmentTest {
         TStageVo sVo = stages.stream().filter(x -> x.getId().equals(s.getId())).findFirst().orElseThrow();
         assertEquals(null, sVo.getAwaitingAdvancement(),
             "入口赛段没有内部来源,不应被判为待确认晋级");
+    }
+
+    /** 旧前端/外部客户端仍可通过 PUT /game/stage 更新赛段配置。 */
+    @Test
+    void legacyStageUpdateEndpointRemainsCompatible() throws Exception {
+        Method edit = TStageController.class.getMethod("edit", TStageBo.class);
+        assertNotNull(edit.getAnnotation(PutMapping.class),
+            "兼容入口 PUT /game/stage 不应在结构重构中丢失");
+
+        Long tid = newTournament("兼容更新入口");
+        TStageVo created = newStage(tid, "旧名称", null);
+        TStageBo bo = new TStageBo();
+        bo.setId(created.getId());
+        bo.setTournamentId(tid);
+        bo.setName("新名称");
+        bo.setStageMode("KNOCKOUT");
+        bo.setTeamCountStart(2L);
+        bo.setTeamCountEnd(1L);
+        bo.setRuleConfig("{\"mode\":\"KNOCKOUT\",\"knockout\":{\"teamsCount\":2,\"advanceCount\":1}}");
+
+        TStageVo updated = stageController.edit(bo).getData();
+        assertEquals("新名称", updated.getName());
+        assertEquals("新名称", stageService.queryById(created.getId()).getName());
     }
 
     // ------------------------------------------------------------------

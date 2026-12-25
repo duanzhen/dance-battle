@@ -10,7 +10,7 @@ import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.roster.RosterConstants;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;

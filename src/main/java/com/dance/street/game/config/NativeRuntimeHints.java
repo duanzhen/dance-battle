@@ -1,10 +1,7 @@
 package com.dance.street.game.config;
 
 import com.dance.street.game.common.DimensionConfig;
-import com.dance.street.game.common.KnockoutConfig;
 import com.dance.street.game.common.OutcomeScore;
-import com.dance.street.game.common.PromotionTarget;
-import com.dance.street.game.common.RuleConfigHolder;
 import com.dance.street.game.common.ScoringConfig;
 import com.dance.street.game.common.enums.AggregateRuleEnum;
 import com.dance.street.game.common.enums.MatchModeEnum;
@@ -12,6 +9,9 @@ import com.dance.street.game.common.enums.MatchOutcomeEnum;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.common.enums.ScoreTypeEnum;
 import com.dance.street.game.common.enums.StageModeEnum;
+import com.dance.street.game.stage.PromotionTarget;
+import com.dance.street.game.stage.RuleConfigHolder;
+import com.dance.street.game.stage.knockout.KnockoutConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.aot.hint.MemberCategory;

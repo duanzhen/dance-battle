@@ -8,8 +8,6 @@ import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.bo.TTournamentTemplateBo;
 import com.dance.street.game.domain.vo.TTournamentVo;
-import com.dance.street.game.common.RuleConfigHolder;
-import com.dance.street.game.common.RuleConfigParser;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TRefereeMapper;

@@ -43,7 +43,7 @@ public class FreeMatchStage extends AbstractBattleStage {
         return false;
     }
 
-    /** 自由对抗手动添加一场对战(新场次立即进入 GAMING 供裁判端打分)。 */
+    /** 自由对抗手动添加一场对战(新场次保持 PENDING,由导播台显式开始)。 */
     @Transactional(rollbackFor = Exception.class)
     public Long createFreeMatch(Long stageId, Long competitorAId, Long competitorBId) {
         TStage stage = requireModeStage(stageId, "仅自由对抗赛制支持此操作");
@@ -79,7 +79,7 @@ public class FreeMatchStage extends AbstractBattleStage {
             seq - 1L,
             1L,
             MatchModeEnum.STANDARD.getCode(),
-            StageConstants.MATCH_GAMING
+            StageConstants.MATCH_PENDING
         );
         insertParticipantSlot(match, 0L, compA.getId(), StageConstants.SLOT_PLAYER);
         insertParticipantSlot(match, 1L, compB.getId(), StageConstants.SLOT_PLAYER);

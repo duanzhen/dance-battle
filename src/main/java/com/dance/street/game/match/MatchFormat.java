@@ -1,4 +1,7 @@
-package com.dance.street.game.common;
+package com.dance.street.game.match;
+
+import com.dance.street.game.stage.RuleConfigHolder;
+import com.dance.street.game.stage.RuleConfigParser;
 
 /**
  * 比赛格式(ruleConfig.format):一轮对阵打几局、先赢几局获胜。

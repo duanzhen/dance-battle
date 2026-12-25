@@ -1,5 +1,7 @@
-package com.dance.street.game.common;
+package com.dance.street.game.stage;
 
+import com.dance.street.game.common.ScoringConfig;
+import com.dance.street.game.stage.knockout.KnockoutConfig;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Data;
 

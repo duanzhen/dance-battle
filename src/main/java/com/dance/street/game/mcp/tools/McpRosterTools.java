@@ -48,7 +48,7 @@ public class McpRosterTools implements IMcpTool {
         properties.put("overrideIds", McpToolSupport.idListProperty("Manual override ids to delete."));
         properties.put("data", McpToolSupport.objectProperty(
             "TStageRosterBo, TStageRosterGroupBo, TStageRosterOverrideBo, TStageRosterOrderBo, "
-                + "TStageRosterMoveBo, or TStageRosterRemoveBo depending on action."
+                + "TStageRosterMoveBo, TStageRosterRemoveBo, or {manualSelections} depending on action."
         ));
         return McpToolSupport.definition(
             "manage_rosters",
@@ -97,7 +97,11 @@ public class McpRosterTools implements IMcpTool {
                         McpToolSupport.requiredObject(arguments, "data", TStageRosterGroupBo.class));
                     yield Map.of("updated", true);
                 }
-                case "apply" -> rosterService.applyRoster(stageId);
+                case "apply" -> {
+                    // 兼容旧 MCP 客户端参数校验;名单装配以中间层行为唯一事实
+                    manualSelections(arguments);
+                    yield rosterService.applyRoster(stageId);
+                }
                 case "skip" -> {
                     rosterService.markSkipped(stageId);
                     yield Map.of("skipped", true);
@@ -154,6 +158,17 @@ public class McpRosterTools implements IMcpTool {
 
     private static boolean requiresStage(String action) {
         return !Set.of("by_source").contains(action);
+    }
+
+    private static Map<Long, List<Long>> manualSelections(Map<String, Object> arguments) {
+        Object raw = arguments.get("data");
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Map<?, ?> map && map.containsKey("manualSelections")) {
+            raw = map.get("manualSelections");
+        }
+        return McpToolSupport.longListMap(raw);
     }
 
     private static List<TStageRosterOrderBo.Item> orderItems(Map<String, Object> arguments) {

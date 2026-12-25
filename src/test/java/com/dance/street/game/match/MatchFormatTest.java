@@ -1,4 +1,4 @@
-package com.dance.street.game.common;
+package com.dance.street.game.match;
 
 import org.junit.jupiter.api.Test;
 

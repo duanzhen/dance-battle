@@ -8,7 +8,6 @@ import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TStageRosterEntry;
 import com.dance.street.game.domain.TStageRosterGroup;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
-import com.dance.street.game.common.RosterConstants;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.common.enums.StageModeEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;

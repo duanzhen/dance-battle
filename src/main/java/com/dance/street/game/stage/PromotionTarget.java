@@ -1,4 +1,4 @@
-package com.dance.street.game.common;
+package com.dance.street.game.stage;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Data;
@@ -17,9 +17,8 @@ import java.io.Serializable;
  * </pre>
  *
  * <p>key 是<b>语义槽位</b>而不是 displaySlotIndex:{@code "1"} = 本场第 1 名(胜者),
- * {@code "2"} = 本场第 2 名(败者,仅季军赛这类败者组场次有)。生成侧见
- * {@code TStageLifecycleServiceImpl#generateMatchesInternal} 的回填循环,
- * 消费侧见 {@code DownstreamRouter#route}。</p>
+ * {@code "2"} = 本场第 2 名(败者,仅季军赛这类败者组场次有)。由淘汰赛建场侧生成，
+ * 结算与场次回滚时据此写入或释放下游槽位。</p>
  *
  * @author duane
  */

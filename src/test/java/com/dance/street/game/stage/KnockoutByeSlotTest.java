@@ -25,6 +25,7 @@ import com.dance.street.game.mapper.TTournamentMapper;
 import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.stage.StageService;
 import com.dance.street.game.match.MatchExecutionService;
+import com.dance.street.game.stage.knockout.KnockoutStage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -197,7 +198,7 @@ class KnockoutByeSlotTest {
         java.util.Map<Long, Long> bySeat = new java.util.HashMap<>();
         comps.forEach(c -> bySeat.put(c.getSeedRank(), c.getId()));
 
-        int[] layout = com.dance.street.game.stage.mode.knockout.KnockoutBracketGenerator.seedLayout(32);
+        int[] layout = KnockoutStage.seedLayout(32);
         List<TMatch> matches = matchesOf(stage.getId());
         assertEquals(16, matches.size(), "32 签表应为 16 场");
 

@@ -1,8 +1,8 @@
 package com.dance.street.game.stage.knockout;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.dance.street.game.common.PromotionTarget;
-import com.dance.street.game.common.RuleConfigParser;
+import com.dance.street.game.stage.PromotionTarget;
+import com.dance.street.game.stage.RuleConfigParser;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.domain.TCompetitor;

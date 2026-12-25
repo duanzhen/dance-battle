@@ -1,4 +1,4 @@
-package com.dance.street.game.common;
+package com.dance.street.game.roster;
 
 /**
  * 名单(roster)常量。

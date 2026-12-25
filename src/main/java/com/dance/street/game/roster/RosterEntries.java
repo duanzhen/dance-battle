@@ -9,7 +9,6 @@ import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TStageRosterEntry;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageRosterOverrideVo;
-import com.dance.street.game.common.RosterConstants;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.common.enums.StageModeEnum;
@@ -385,7 +384,7 @@ class RosterEntries {
     /**
      * 能否把中间层物化出来(展示口径):来源赛段<b>已开赛</b>或已结算即可,不要求全部结算。
      *
-     * <p>淘汰赛每判完一场就把胜者标成 ADVANCE 并写回名次(见 {@code DownstreamRouter.markAdvance}),
+     * <p>淘汰赛每判完一场就把胜者标成 ADVANCE 并写回名次(见 {@code KnockoutStage} 的结算路由),
      * 所以"上一个赛段晋级了谁"在赛段还在进行时就已经有数据了 —— 中间态、大屏预排要实时看到这些人,
      * 不能等整个赛段结算。未结算期间生成的行 status=PENDING 作为标记。</p>
      *

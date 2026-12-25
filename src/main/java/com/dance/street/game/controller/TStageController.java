@@ -14,6 +14,7 @@ import org.dromara.common.web.core.BaseController;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.core.validate.AddGroup;
+import org.dromara.common.core.validate.EditGroup;
 import org.dromara.common.log.enums.BusinessType;
 import com.dance.street.game.excel.ExcelUtil;
 import com.dance.street.game.domain.vo.TStageVo;
@@ -94,6 +95,30 @@ public class TStageController extends BaseController {
             auditionStage.ensureCircles(created.getId());
         }
         return R.ok(created);
+    }
+
+    /**
+     * 修改赛段流程(兼容入口):只写配置字段,忽略请求中的链位置等控制字段。
+     */
+    @SaCheckPermission("game:stage:edit")
+    @Log(title = "赛段流程", businessType = BusinessType.UPDATE)
+    @RepeatSubmit()
+    @PutMapping()
+    public R<TStageVo> edit(@Validated(EditGroup.class) @RequestBody TStageBo bo) {
+        TStageConfigBo config = new TStageConfigBo();
+        config.setId(bo.getId());
+        config.setTournamentId(bo.getTournamentId());
+        config.setName(bo.getName());
+        config.setStageMode(bo.getStageMode());
+        config.setMembers(bo.getMembers());
+        config.setVisualColIndex(bo.getVisualColIndex());
+        config.setRuleConfig(bo.getRuleConfig());
+        config.setStatus(bo.getStatus());
+        config.setTeamCountStart(bo.getTeamCountStart());
+        config.setTeamCountEnd(bo.getTeamCountEnd());
+        config.setVisualConfig(bo.getVisualConfig());
+        config.setRemark(bo.getRemark());
+        return R.ok(stageService.updateConfig(config));
     }
 
     @SaCheckPermission("game:stage:edit")

@@ -7,7 +7,7 @@ import org.dromara.common.core.exception.ServiceException;
 /**
  * 赛段模式(赛制类型)。
  * <p>与前端 frontend/src/views/game/tournament/stages/types.ts 的 StageMode 枚举对齐。
- * 各赛制在生命周期各阶段的行为差异统一收口于 {@code StageModeHandler} 实现类。</p>
+ * 各赛制在生命周期各阶段的行为差异统一收口于 {@link com.dance.street.game.stage.AbstractStage} 子类。</p>
  *
  * @author duane
  */

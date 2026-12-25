@@ -1,8 +1,12 @@
-package com.dance.street.game.common;
+package com.dance.street.game.match;
 
+import com.dance.street.game.common.SnowflakeJson;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.StageModeEnum;
 import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TStage;
-import com.dance.street.game.common.enums.StageModeEnum;
+import com.dance.street.game.stage.RuleConfigHolder;
+import com.dance.street.game.stage.RuleConfigParser;
 import tools.jackson.databind.JsonNode;
 
 /**

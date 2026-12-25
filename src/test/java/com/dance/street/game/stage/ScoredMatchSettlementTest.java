@@ -22,8 +22,8 @@ import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
 import com.dance.street.game.service.ITRefereeStageService;
 import com.dance.street.game.stage.StageService;
-import com.dance.street.game.match.BattleMatchScorer;
 import com.dance.street.game.match.MatchExecutionService;
+import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,14 +42,14 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 多裁判累计打分(VOTING / RANKING)内核:{@code TScoredMatchServiceImpl} 此前只覆盖到 3.8%。
+ * 多裁判累计打分(VOTING / RANKING)与统一结算回归。
  *
- * <p>覆盖:裁判逐次提交只累计不结算(accumulateScores)、用全部裁判分重算总分排名(computeAll)、
- * 回写 participant(writeParticipantScores),以及 completeStage 时的统一结算
- * (settleScoredMatches):淘汰赛把胜者送去晋级。</p>
+ * <p>覆盖裁判逐次提交只累计不结算、用全部裁判分重算总分排名并回写参赛方，以及
+ * {@link StageService#completeStage(Long)} 通过具体赛制实现完成结算与晋级。</p>
  */
 @SpringBootTest(properties = {
     "app.redis.enabled=false",
@@ -89,8 +89,6 @@ class ScoredMatchSettlementTest {
     private StageService stageService;
     @Autowired
     private MatchExecutionService matchResultService;
-    @Autowired
-    private BattleMatchScorer battleMatchScorer;
     @Autowired
     private ITRefereeStageService refereeStageService;
 
@@ -270,9 +268,9 @@ class ScoredMatchSettlementTest {
         assertEquals(1, countOutcome(stage.getId(), OutcomeStatusEnum.ELIMINATED.getCode()));
     }
 
-    /** 统一结算的边界:非投票/计分模式的场次跳过;已结算后重复调用是空操作。 */
+    /** 统一结算的边界:保留非累计打分类场次,完成计分场次,并拒绝重复完成赛段。 */
     @Test
-    void settleScoredMatchesSkipsNonScoredAndSettled() {
+    void completeStageSkipsNonScoredAndSettlesScored() {
         // 判定制(STANDARD)场次不属于累计打分类,应被跳过
         Long tid = newTournament("统一结算边界");
         TStageVo knockout = newStage(tid, "决赛", "KNOCKOUT", 2, 1,
@@ -283,11 +281,12 @@ class ScoredMatchSettlementTest {
         stageService.startStage(knockout.getId());
         TMatch km = matchesOf(knockout.getId()).get(0);
         matchResultService.startMatch(km.getId());
-        battleMatchScorer.settleScoredMatches(knockout.getId());
+        StageCompleteVo blocked = stageService.completeStage(knockout.getId());
+        assertFalse(blocked.getCompleted(), "判定制场次不能按累计打分类结算");
         assertEquals(StageConstants.MATCH_GAMING, matchMapper.selectById(km.getId()).getStatus(),
             "判定制场次不参与累计打分结算");
 
-        // 已全部结算后再调用:空操作,不抛异常
+        // 已全部结算后再调用:赛段已不是 GAMING,拒绝重复完成且保持原状态
         Long tid2 = newTournament("重复结算");
         TStageVo stage2 = newStage(tid2, "决赛", "KNOCKOUT", 2, 1, knockoutVotingRule());
         Long l = insertPending(tid2, stage2.getId(), "选手A", "1", 1);
@@ -297,13 +296,13 @@ class ScoredMatchSettlementTest {
         TMatch gm = matchesOf(stage2.getId()).get(0);
         matchResultService.startMatch(gm.getId());
         submitScores(gm.getId(), judge, Map.of(l, BigDecimal.TEN, r, BigDecimal.ONE));
-        battleMatchScorer.settleScoredMatches(stage2.getId());
+        stageService.completeStage(stage2.getId());
         assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(gm.getId()).getStatus());
         assertNotNull(participantScore(gm.getId(), l));
 
-        battleMatchScorer.settleScoredMatches(stage2.getId());
+        assertThrows(ServiceException.class, () -> stageService.completeStage(stage2.getId()));
         assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(gm.getId()).getStatus(),
-            "重复结算应保持幂等");
+            "重复完成被拒绝后,场次状态保持不变");
     }
 
     /**

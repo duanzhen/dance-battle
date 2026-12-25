@@ -1,7 +1,7 @@
 /**
  * SEED 模式标准种子摆位(前端镜像)。
  *
- * <p><b>与后端 {@code KnockoutGenerator.seedLayout} 必须逐字一致</b>——后端按它生成对阵与
+ * <p><b>与后端 {@code KnockoutStage.seedLayout} 必须逐字一致</b>——后端按它生成对阵与
  * 中间态预排,前端按它画对战树,任何一侧单独改动都会出现"图上配对 ≠ 实际场次配对"。
  * 后端只有这一个摆位口径(非 2 的幂按向上取整的规模摆位),前端不再保留第二套。</p>
  *
@@ -56,7 +56,7 @@ export const seedLayout = (n: number): number[] => {
 };
 
 /**
- * 与后端 KnockoutGeneratorTest 钉住的同一组基准:开发期自检,防止两侧悄悄改歪。
+ * 与后端 KnockoutBracketGeneratorTest 钉住的同一组基准:开发期自检,防止两侧悄悄改歪。
  * (前端暂无测试运行器,这里用 DEV 断言兜底;改后端摆位算法时请同步这里的期望值。)
  */
 const KNOWN_LAYOUTS: Record<number, number[]> = {

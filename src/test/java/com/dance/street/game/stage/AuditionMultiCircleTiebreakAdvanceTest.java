@@ -15,8 +15,8 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.bo.TStageRosterOrderBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -24,11 +24,11 @@ import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
-import com.dance.street.game.service.impl.settle.SettlementSupport;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -93,22 +93,25 @@ class AuditionMultiCircleTiebreakAdvanceTest {
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TRefereeMapper refereeMapper;
     @Autowired private TMatchRefereeMapper matchRefereeMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
-    @Autowired private ITStageRosterService rosterService;
-    @Autowired private SettlementSupport settlementSupport;
+    @Autowired private StageService stageService;
+    @Autowired private AuditionStage auditionCircleService;
+    @Autowired private StageCheckInService perCompetitorCheckInService;
+    @Autowired private MatchExecutionService matchResultService;
+    @Autowired private StageRosterService rosterGroupStore;
+    @Autowired private StageRosterService rosterEntryStore;
+    @Autowired private StageRosterService rosterOverrideService;
+    @Autowired private StageRosterService rosterConfirmationService;
 
     @Test
     void multiCircleMultiRefereeChainedTiebreakersProduceExactAdvanceList() {
         Long tid = newTournament("多圈多裁判连环加赛");
         TStageVo stage = newAuditionStage(tid, "海选", 2, List.of(4, 4), 8);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
 
         // 下游 8 强:不手配出口,吃"海选按圈自动生成的默认出口"(每圈 1~4 名)——
         // 这同时锁住"多圈默认出口"的口径
         TStageVo round8 = createStage(tid, "8强", 8L, 4L, stage.getId());
-        List<TStageRosterGroupBo> defaultExits = rosterService.groupsOfStage(round8.getId());
+        List<TStageRosterGroupBo> defaultExits = rosterGroupStore.groupsOfStage(round8.getId());
         assertEquals(2, defaultExits.size(), "多圈海选应默认生成 2 条按圈出口");
         Map<String, TStageRosterGroupBo> exitByZone = defaultExits.stream()
             .collect(Collectors.toMap(TStageRosterGroupBo::getZone, g -> g));
@@ -138,7 +141,7 @@ class AuditionMultiCircleTiebreakAdvanceTest {
             putPlayerInCircle(tid, stage, "选手" + no, String.valueOf(no),
                 no <= 6 ? circle1.getId() : circle2.getId());
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         // 一海:每圈两名裁判给同样的分数(聚合规则不影响排序)
         scoreAllReferees(circle1.getId(), Map.of(
@@ -147,7 +150,7 @@ class AuditionMultiCircleTiebreakAdvanceTest {
             7, "9", 8, "9", 9, "7", 10, "7", 11, "7", 12, "3"));
 
         // 完成一海 → 两圈各生成一场二海
-        assertTrue(lifecycleService.completeStage(stage.getId()).getTiebreaker(),
+        assertTrue(stageService.completeStage(stage.getId()).getTiebreaker(),
             "两圈都有同分,点完成赛段应提示需要加赛");
         assertEquals(2, tiebreakersOf(stage.getId()).size(), "两圈各应生成一场二海");
 
@@ -162,7 +165,7 @@ class AuditionMultiCircleTiebreakAdvanceTest {
         // 二海:1 圈 4 号直接胜出;2 圈 9 号直接进,10/11 再次同分 → 三海
         scoreAllReferees(second1.getId(), Map.of(4, "9", 5, "6", 6, "5"));
         scoreAllReferees(second2.getId(), Map.of(9, "9", 10, "7", 11, "7"));
-        assertTrue(lifecycleService.completeStage(stage.getId()).getTiebreaker(),
+        assertTrue(stageService.completeStage(stage.getId()).getTiebreaker(),
             "二海仍有同分,应再生成三海");
         assertEquals(3, tiebreakersOf(stage.getId()).size(), "加上三海共 3 场加赛");
 
@@ -172,7 +175,7 @@ class AuditionMultiCircleTiebreakAdvanceTest {
 
         // 三海:10 号胜出 → 全部决出,赛段可结束
         scoreAllReferees(third2.getId(), Map.of(10, "9", 11, "7"));
-        assertTrue(lifecycleService.completeStage(stage.getId()).getCompleted(),
+        assertTrue(stageService.completeStage(stage.getId()).getCompleted(),
             "三海判完后点完成赛段应结束赛段");
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
 
@@ -220,7 +223,7 @@ class AuditionMultiCircleTiebreakAdvanceTest {
 
         // ===== 端到端:下游按"每圈 1~4 名"取人,收到的人也正好是这 8 个 =====
         placeAllHolding(round8.getId());
-        assertEquals(8, rosterService.applyRoster(round8.getId(), null), "下游应带入 8 人");
+        assertEquals(8, rosterConfirmationService.applyRoster(round8.getId()), "下游应带入 8 人");
         List<String> brought = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, round8.getId()))
             .stream().map(TCompetitor::getNumber)
@@ -294,7 +297,7 @@ class AuditionMultiCircleTiebreakAdvanceTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(), matchId);
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(), matchId);
     }
 
     /** 本场绑定的每名裁判各提交一次,分数按"号码 → 分值"给出(与上场顺序无关) */
@@ -343,7 +346,7 @@ class AuditionMultiCircleTiebreakAdvanceTest {
                 .orderByAsc(TMatch::getDisplayRow)
                 .orderByAsc(TMatch::getId))
             .stream()
-            .filter(m -> !settlementSupport.isTiebreaker(m))
+            .filter(m -> !AuditionStage.isTiebreaker(m))
             .toList();
     }
 
@@ -392,7 +395,7 @@ class AuditionMultiCircleTiebreakAdvanceTest {
 
     /** 多圈海选 → 下游是多入口:人先进待落座,模拟导播拖到座位后再确认名单 */
     private void placeAllHolding(Long stageId) {
-        List<TStageRosterEntry> rows = rosterService.entriesOf(stageId);
+        List<TStageRosterEntry> rows = rosterEntryStore.entriesOf(stageId);
         Set<Long> used = new HashSet<>();
         rows.stream().map(TStageRosterEntry::getSlot).filter(Objects::nonNull).forEach(used::add);
         List<TStageRosterOrderBo.Item> items = new ArrayList<>();
@@ -411,7 +414,7 @@ class AuditionMultiCircleTiebreakAdvanceTest {
             used.add(next);
         }
         if (!items.isEmpty()) {
-            rosterService.reorderRoster(stageId, items);
+            rosterOverrideService.reorderRoster(stageId, items);
         }
     }
 }

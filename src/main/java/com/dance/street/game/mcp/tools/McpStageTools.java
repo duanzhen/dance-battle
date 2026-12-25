@@ -8,14 +8,16 @@ import com.dance.street.game.domain.bo.TStageConfigBo;
 import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.SnowflakeJson;
+import com.dance.street.game.common.SnowflakeJson;
 import com.dance.street.game.mcp.IMcpTool;
 import com.dance.street.game.mapper.TStageMapper;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITRefereeStageService;
-import com.dance.street.game.service.impl.flow.AuditionCircleSupport;
-import com.dance.street.game.service.impl.flow.CircleLabelService;
+import com.dance.street.game.stage.arena.ArenaStage;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.rank.RankStage;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.stage.StageService;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.dromara.common.core.exception.ServiceException;
@@ -44,23 +46,29 @@ public class McpStageTools implements IMcpTool {
         "AUDITION", "KNOCKOUT", "ARENA", "RANK", "FREE_MATCH"
     );
 
-    private final ITStageService stageService;
-    private final ITStageLifecycleService lifecycleService;
-    private final CircleLabelService circleLabelService;
-    private final AuditionCircleSupport auditionCircleSupport;
+    private final StageService stageService;
+    private final AuditionStage auditionStage;
+    private final RankStage rankStage;
+    private final ArenaStage arenaStage;
+    private final StageCheckInService checkInService;
+    private final StageRosterService rosterService;
     private final ITRefereeStageService refereeStageService;
     private final TStageMapper stageMapper;
 
-    public McpStageTools(ITStageService stageService,
-                         ITStageLifecycleService lifecycleService,
-                         CircleLabelService circleLabelService,
-                         AuditionCircleSupport auditionCircleSupport,
+    public McpStageTools(StageService stageService,
+                         AuditionStage auditionStage,
+                         RankStage rankStage,
+                         ArenaStage arenaStage,
+                         StageCheckInService checkInService,
+                         StageRosterService rosterService,
                          ITRefereeStageService refereeStageService,
                          TStageMapper stageMapper) {
         this.stageService = stageService;
-        this.lifecycleService = lifecycleService;
-        this.circleLabelService = circleLabelService;
-        this.auditionCircleSupport = auditionCircleSupport;
+        this.auditionStage = auditionStage;
+        this.rankStage = rankStage;
+        this.arenaStage = arenaStage;
+        this.checkInService = checkInService;
+        this.rosterService = rosterService;
         this.refereeStageService = refereeStageService;
         this.stageMapper = stageMapper;
     }
@@ -143,29 +151,29 @@ public class McpStageTools implements IMcpTool {
                     McpToolSupport.optionalLong(arguments, "stageId"));
                 case "prebracket" -> stageService.getPreBracket(
                     McpToolSupport.requiredLong(arguments, "stageId"));
-                case "circle_labels" -> circleLabelService.labels(
+                case "circle_labels" -> auditionStage.labels(
                     McpToolSupport.requiredLong(arguments, "stageId"));
                 case "list_circles" -> listCircles(arguments);
                 case "add_circle" -> addCircle(arguments);
                 case "initialize" -> {
                     InitializeStageBo bo = McpToolSupport.requiredObject(
                         arguments, "data", InitializeStageBo.class);
-                    lifecycleService.initialize(bo);
+                    stageService.initialize(bo);
                     yield Map.of("initialized", true);
                 }
                 case "generate_matches" -> {
                     GenerateMatchesBo bo = McpToolSupport.requiredObject(
                         arguments, "data", GenerateMatchesBo.class);
-                    lifecycleService.generateMatches(bo);
+                    stageService.generateMatches(bo);
                     yield Map.of("generated", true);
                 }
                 case "ensure_circles" -> {
-                    lifecycleService.ensureAuditionCircles(
+                    auditionStage.ensureCircles(
                         McpToolSupport.requiredLong(arguments, "stageId"));
                     yield Map.of("ensured", true);
                 }
                 case "append_competitor" -> {
-                    lifecycleService.appendStageCompetitor(
+                    checkInService.appendStageCompetitor(
                         McpToolSupport.requiredLong(arguments, "stageId"),
                         McpToolSupport.requiredLong(arguments, "competitorId"),
                         McpToolSupport.optionalLong(arguments, "matchId"),
@@ -174,44 +182,44 @@ public class McpStageTools implements IMcpTool {
                     yield Map.of("appended", true);
                 }
                 case "withdraw_competitor" -> {
-                    lifecycleService.withdrawArenaCompetitor(
+                    arenaStage.withdrawArenaCompetitor(
                         McpToolSupport.requiredLong(arguments, "stageId"),
                         McpToolSupport.requiredLong(arguments, "competitorId"));
                     yield Map.of("withdrawn", true);
                 }
                 case "temp_withdraw_competitor" -> {
-                    lifecycleService.tempWithdrawArenaCompetitor(
+                    arenaStage.tempWithdrawArenaCompetitor(
                         McpToolSupport.requiredLong(arguments, "stageId"),
                         McpToolSupport.requiredLong(arguments, "competitorId"));
                     yield Map.of("withdrawn", true);
                 }
                 case "start" -> {
-                    lifecycleService.startStage(McpToolSupport.requiredLong(arguments, "stageId"));
+                    stageService.startStage(McpToolSupport.requiredLong(arguments, "stageId"));
                     yield Map.of("started", true);
                 }
-                case "complete" -> lifecycleService.completeStage(
+                case "complete" -> stageService.completeStage(
                     McpToolSupport.requiredLong(arguments, "stageId"));
                 case "reset_to_draft" -> {
-                    lifecycleService.resetStageToDraft(
+                    stageService.resetStageToDraft(
                         McpToolSupport.requiredLong(arguments, "stageId"));
                     yield Map.of("reset", true);
                 }
                 case "arena_next" -> {
-                    lifecycleService.startNextArenaMatch(
+                    arenaStage.startNextArenaMatch(
                         McpToolSupport.requiredLong(arguments, "stageId"));
                     yield Map.of("started", true);
                 }
-                case "arena_overview" -> lifecycleService.getArenaOverview(
+                case "arena_overview" -> arenaStage.getArenaOverview(
                     McpToolSupport.requiredLong(arguments, "stageId"));
-                case "audition_result" -> lifecycleService.queryAuditionResult(
+                case "audition_result" -> auditionStage.queryAuditionResult(
                     McpToolSupport.requiredLong(arguments, "stageId"));
-                case "rank_detail" -> lifecycleService.getRankDetail(
+                case "rank_detail" -> rankStage.getRankDetail(
                     McpToolSupport.requiredLong(arguments, "stageId"));
                 case "seed_order" -> seedOrder(arguments);
-                case "adjust_advancement" -> lifecycleService.adjustAdvancement(
+                case "adjust_advancement" -> rankStage.adjustAdvancement(
                     McpToolSupport.requiredLong(arguments, "stageId"),
                     McpToolSupport.longList(arguments, "competitorIds"));
-                case "confirm_roster" -> lifecycleService.confirmStageRoster(
+                case "confirm_roster" -> rosterService.applyRoster(
                     McpToolSupport.requiredLong(arguments, "stageId"));
                 default -> throw new ServiceException("不支持的 action: {}", action);
             };
@@ -235,8 +243,6 @@ public class McpStageTools implements IMcpTool {
         var page = stageService.queryPageList(bo, McpToolSupport.pageQuery(arguments));
         List<TStageVo> stages = page.getData();
         if (bo.getTournamentId() != null && stages != null && !stages.isEmpty()) {
-            boolean skipConfirm = lifecycleService.isAutoConfirmAdvancement(bo.getTournamentId());
-            stages.forEach(stage -> stage.setSkipConfirm(skipConfirm));
             stageService.fillAwaitingAdvancement(stages);
         }
         return page;
@@ -314,7 +320,7 @@ public class McpStageTools implements IMcpTool {
             return McpToolSupport.clarification("create", missing, questions);
         }
         TStageVo stage = stageService.insertByBo(bo);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionStage.ensureCircles(stage.getId());
         return McpToolSupport.result("create", stage,
             McpToolSupport.activeContext(stage.getTournamentId(), stage.getId(), null));
     }
@@ -322,9 +328,7 @@ public class McpStageTools implements IMcpTool {
     private TStageVo updateConfig(Map<String, Object> arguments) {
         TStageConfigBo bo = McpToolSupport.requiredObject(arguments, "data", TStageConfigBo.class);
         bo.setId(McpToolSupport.requiredLong(arguments, "stageId"));
-        TStageVo stage = stageService.updateConfig(bo);
-        lifecycleService.ensureAuditionCircles(stage.getId());
-        return stage;
+        return stageService.updateConfig(bo);
     }
 
     private int seedOrder(Map<String, Object> arguments) {
@@ -335,17 +339,17 @@ public class McpStageTools implements IMcpTool {
         if (!competitorIds.isEmpty()) {
             bo.setCompetitorIds(competitorIds);
         }
-        return lifecycleService.setSeedOrder(bo);
+        return stageService.setSeedOrder(bo);
     }
 
     private Object listCircles(Map<String, Object> arguments) {
         TStage stage = requireAuditionStage(McpToolSupport.requiredLong(arguments, "stageId"));
-        List<Map<String, Object>> circles = auditionCircleSupport.circles(stage).stream()
+        List<Map<String, Object>> circles = auditionStage.circles(stage).stream()
             .map(this::circleItem)
             .toList();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("stageId", stage.getId());
-        result.put("plannedCircles", auditionCircleSupport.plannedCircleCount(stage));
+        result.put("plannedCircles", auditionStage.plannedCircleCount(stage));
         result.put("createdCircles", circles.size());
         result.put("circles", circles);
         return result;
@@ -357,7 +361,7 @@ public class McpStageTools implements IMcpTool {
         if (!"DRAFT".equals(stage.getStatus())) {
             throw new ServiceException("仅 DRAFT 状态的海选赛段可以增加圈");
         }
-        int oldCount = auditionCircleSupport.plannedCircleCount(stage);
+        int oldCount = auditionStage.plannedCircleCount(stage);
         List<Integer> requestedQuotas = integerList(arguments.get("circleAdvanceCounts"));
         if (!requestedQuotas.isEmpty() && requestedQuotas.size() != oldCount + 1) {
             return McpToolSupport.clarification("add_circle",
@@ -412,14 +416,13 @@ public class McpStageTools implements IMcpTool {
             config.setRuleConfig(mapper.writeValueAsString(raw));
             config.setTeamCountEnd((long) quotas.stream().mapToInt(Integer::intValue).sum());
             stageService.updateConfig(config);
-            lifecycleService.ensureAuditionCircles(stageId);
 
             TStage updated = requireAuditionStage(stageId);
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("addedCircle", oldCount + 1);
-            result.put("plannedCircles", auditionCircleSupport.plannedCircleCount(updated));
+            result.put("plannedCircles", auditionStage.plannedCircleCount(updated));
             result.put("circleAdvanceCounts", quotas);
-            result.put("circles", auditionCircleSupport.circles(updated).stream()
+            result.put("circles", auditionStage.circles(updated).stream()
                 .map(this::circleItem).toList());
             return McpToolSupport.result("add_circle", result,
                 McpToolSupport.activeContext(updated.getTournamentId(), stageId, null));

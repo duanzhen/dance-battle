@@ -8,16 +8,14 @@ import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.bo.TStageRosterMoveBo;
 import com.dance.street.game.domain.bo.TStageRosterOverrideBo;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TStageRosterEntryMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.impl.roster.RosterEntryStore;
-import com.dance.street.game.service.impl.roster.RosterGroupStore;
+import com.dance.street.game.roster.StageRosterService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -71,9 +69,11 @@ class RosterManualEdgeTest {
     @Autowired private TStageMapper stageMapper;
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TStageRosterEntryMapper entryMapper;
-    @Autowired private RosterGroupStore groupStore;
-    @Autowired private RosterEntryStore entryStore;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageRosterService groupStore;
+    @Autowired private StageRosterService entryStore;
+    @Autowired private StageRosterService rosterGroupService;
+    @Autowired private StageRosterService rosterOverrideService;
+    @Autowired private StageRosterService rosterConfirmationService;
 
     // =====================================================================
     // 表征测试:改规则前后都必须通过
@@ -134,7 +134,7 @@ class RosterManualEdgeTest {
 
         assertEquals(List.of(), seats(f.target, 1, 8).stream().filter(Objects::nonNull).toList());
         assertEquals(sorted(f.a(1), f.a(2), f.a(3), f.a(4), f.m(1), f.m(2), f.m(3)), sortedList(holding(f.target)));
-        assertThrows(ServiceException.class, () -> rosterService.applyRoster(f.target.getId(), null));
+        assertThrows(ServiceException.class, () -> rosterConfirmationService.applyRoster(f.target.getId()));
     }
 
     @Test
@@ -146,7 +146,7 @@ class RosterManualEdgeTest {
         groupStore.saveGroups(target, List.of(stream));
         entryStore.rebuildEntries(target.getId());
 
-        assertTrue(rosterService.isRosterReady(target.getId()), "流入边没有来源,不等任何赛段");
+        assertTrue(rosterGroupService.isRosterReady(target.getId()), "流入边没有来源,不等任何赛段");
         assertTrue(entryStore.selectEntries(target.getId()).stream()
             .noneMatch(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind())));
     }
@@ -154,18 +154,18 @@ class RosterManualEdgeTest {
     @Test
     void charReadinessNeedsEverySourceSettledForAutoAndManualEdges() {
         Fx f = fixture("char-ready", false, true);
-        assertTrue(rosterService.isRosterReady(f.target.getId()));
+        assertTrue(rosterGroupService.isRosterReady(f.target.getId()));
 
         // 手动边带来源:它的来源没结算,名单也不算就绪
         f.manualSource.setStatus(StageConstants.STAGE_GAMING);
         stageMapper.updateById(f.manualSource);
-        assertFalse(rosterService.isRosterReady(f.target.getId()));
+        assertFalse(rosterGroupService.isRosterReady(f.target.getId()));
 
         f.manualSource.setStatus(StageConstants.STAGE_SETTLED);
         stageMapper.updateById(f.manualSource);
         f.autoSource.setStatus(StageConstants.STAGE_GAMING);
         stageMapper.updateById(f.autoSource);
-        assertFalse(rosterService.isRosterReady(f.target.getId()));
+        assertFalse(rosterGroupService.isRosterReady(f.target.getId()));
     }
 
     // =====================================================================
@@ -280,14 +280,14 @@ class RosterManualEdgeTest {
         override(f.target, RosterConstants.OVERRIDE_ADD_SOURCE, f.m(1), null, RosterConstants.PLACEMENT_HOLDING);
 
         ServiceException ex = assertThrows(ServiceException.class,
-            () -> rosterService.applyRoster(f.target.getId(), null));
+            () -> rosterConfirmationService.applyRoster(f.target.getId()));
         assertTrue(ex.getMessage().contains("待落位区还有 1 人未处理，无法确认名单"), ex.getMessage());
 
         TStageRosterMoveBo move = new TStageRosterMoveBo();
         move.setSourceCompetitorId(f.m(1));
         move.setTargetSeed(6L);
-        rosterService.moveRosterRow(f.target.getId(), move);
-        assertEquals(5, rosterService.applyRoster(f.target.getId(), null), "落位后可确认");
+        rosterOverrideService.moveRosterRow(f.target.getId(), move);
+        assertEquals(5, rosterConfirmationService.applyRoster(f.target.getId()), "落位后可确认");
     }
 
     @Test
@@ -311,7 +311,7 @@ class RosterManualEdgeTest {
 
         assertEquals(List.of(f.a(1), f.m(1), f.a(3), f.a(4)), seats(f.target, 1, 4));
         assertEquals(List.of(f.a(2)), holding(f.target), "被替换的人进待落位区");
-        assertThrows(ServiceException.class, () -> rosterService.applyRoster(f.target.getId(), null),
+        assertThrows(ServiceException.class, () -> rosterConfirmationService.applyRoster(f.target.getId()),
             "被替换的人还在待落位区,不能确认名单");
     }
 
@@ -360,7 +360,7 @@ class RosterManualEdgeTest {
             bo.setTargetSeed(seat);
             bo.setPlacement(placement);
         }
-        rosterService.moveRosterRow(f.target.getId(), bo);
+        rosterOverrideService.moveRosterRow(f.target.getId(), bo);
     }
 
     // =====================================================================
@@ -398,7 +398,7 @@ class RosterManualEdgeTest {
     void dragHoldingInsertSucceedsWhenSourcesSettled() {
         Fx f = fixture("drag-insert-settled-gate", false, true);
         override(f.target, RosterConstants.OVERRIDE_ADD_SOURCE, f.m(1), null, RosterConstants.PLACEMENT_HOLDING);
-        assertTrue(rosterService.isRosterReady(f.target.getId()));
+        assertTrue(rosterGroupService.isRosterReady(f.target.getId()));
 
         move(f, f.m(1), 2L, RosterConstants.PLACEMENT_INSERT);
 
@@ -457,7 +457,7 @@ class RosterManualEdgeTest {
         Long manualRowId = rowsOf(f.target, f.m(1)).get(0).getId();
         assertEquals(List.of(f.a(2)), holding(f.target));
 
-        rosterService.deleteOverride(f.target.getId(), manualRowId);
+        rosterOverrideService.deleteOverride(f.target.getId(), manualRowId);
 
         assertNull(seatOf(f.target, 2), "撤销手动覆盖后座位为空");
         assertEquals(StageConstants.SLOT_BYE, entryAt(f.target, 2).getSlotKind());
@@ -533,7 +533,7 @@ class RosterManualEdgeTest {
         bo.setSourceCompetitorId(sourceCompetitorId);
         bo.setSeedRank(seat);
         bo.setPlacement(placement);
-        rosterService.addOverride(target.getId(), bo);
+        rosterOverrideService.addOverride(target.getId(), bo);
     }
 
     /** 直接塞一条导播手工行(origin=MANUAL),模拟"之前加过的人" */

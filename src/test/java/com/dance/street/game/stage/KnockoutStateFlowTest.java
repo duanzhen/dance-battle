@@ -9,17 +9,17 @@ import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TMatchRoundMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.knockout.KnockoutStage;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -80,11 +80,11 @@ class KnockoutStateFlowTest {
     @Autowired
     private TCompetitorMapper competitorMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private KnockoutStage byeSettlementService;
     @Autowired
-    private ITMatchResultService matchResultService;
+    private MatchExecutionService matchResultService;
 
     private Long newTournament(String name) {
         TTournament t = new TTournament();
@@ -166,7 +166,7 @@ class KnockoutStateFlowTest {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
 
         List<TMatch> matches = matchesOf(stage.getId());
@@ -174,7 +174,7 @@ class KnockoutStateFlowTest {
         assertTrue(matches.stream().allMatch(m -> StageConstants.MATCH_PENDING.equals(m.getStatus())),
             "淘汰赛场次应由导播台逐场开始");
 
-        int settled = lifecycleService.settleByeMatches(stage.getId());
+        int settled = byeSettlementService.settleByeMatches(stage.getId());
         assertEquals(3, settled, "5 人 8 签表应有 3 场轮空");
         assertEquals(3, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "轮空胜者应直接标记晋级");
@@ -185,7 +185,7 @@ class KnockoutStateFlowTest {
             .findFirst().orElseThrow(() -> new AssertionError("应剩一场真人场"));
         finishByDirector(real.getId());
 
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
         assertEquals(4, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
         assertEquals(1, countOutcome(stage.getId(), OutcomeStatusEnum.ELIMINATED.getCode()));
@@ -199,7 +199,7 @@ class KnockoutStateFlowTest {
         insertPending(tid, stage.getId(), "选手A", "1", 1);
         insertPending(tid, stage.getId(), "选手B", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         assertEquals(1, matchRoundMapper.selectList(Wrappers.<TMatchRound>lambdaQuery()
@@ -242,7 +242,7 @@ class KnockoutStateFlowTest {
         assertEquals(1, countOutcome(stage.getId(), OutcomeStatusEnum.ELIMINATED.getCode()),
             "败者应标记淘汰");
 
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
     }
 
@@ -255,7 +255,7 @@ class KnockoutStateFlowTest {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         List<TMatch> matches = matchesOf(stage.getId());
         assertEquals(3, matches.size(), "4 人半决赛开启季军赛应生成 3 场");
 
@@ -282,7 +282,7 @@ class KnockoutStateFlowTest {
             "季军赛参赛方应为两场半决赛的败者");
 
         finishByDirector(third.getId());
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertEquals(2, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "只有两场半决赛的胜者晋级");
     }
@@ -299,7 +299,7 @@ class KnockoutStateFlowTest {
         for (int i = 1; i <= 4; i++) {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         List<TMatch> matches = matchesOf(stage.getId());
         TMatch third = matches.stream()
             .filter(m -> "季军赛".equals(m.getName()))
@@ -352,7 +352,7 @@ class KnockoutStateFlowTest {
         insertPending(tid, stage.getId(), "选手1", "1", 1);
         insertPending(tid, stage.getId(), "选手2", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         List<TMatch> matches = matchesOf(stage.getId());
         List<TMatch> semis = matches.stream()
             .filter(m -> !"季军赛".equals(m.getName()))
@@ -374,7 +374,7 @@ class KnockoutStateFlowTest {
         assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(third.getId()).getStatus(),
             "无人可打的季军赛应按空轮空结算");
 
-        assertTrue(lifecycleService.completeStage(stage.getId()).getCompleted(),
+        assertTrue(stageService.completeStage(stage.getId()).getCompleted(),
             "季军赛结算后赛段应能正常完成");
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
         assertEquals(2, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),

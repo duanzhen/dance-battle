@@ -8,15 +8,14 @@ import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -85,11 +84,9 @@ class DirectorArenaJudgeTest {
     @Autowired
     private TMatchParticipantMapper participantMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
-    @Autowired
-    private ITMatchResultService matchResultService;
+    private MatchExecutionService matchResultService;
 
     /** 擂台赛配「导播台直接判定」:开赛 → 导播台判胜 → 开始下一场,队列按胜负轮转。 */
     @Test
@@ -97,7 +94,7 @@ class DirectorArenaJudgeTest {
         Long tid = newTournament("擂台导播判罚", "key-arena-judge");
         TStageVo stage = newArenaStage(tid, "擂台赛");
         List<Long> ids = newCompetitors(tid, stage.getId(), 4);
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         TMatch first = gamingMatch(stage.getId());
         List<TMatchParticipant> parts = participantsOf(first.getId());
@@ -148,7 +145,7 @@ class DirectorArenaJudgeTest {
         Long tid = newTournament("擂台判罚互斥", "key-arena-judge-2");
         TStageVo stage = newArenaStage(tid, "擂台赛");
         newCompetitors(tid, stage.getId(), 4);
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         TMatch first = gamingMatch(stage.getId());
         List<TMatchParticipant> parts = participantsOf(first.getId());

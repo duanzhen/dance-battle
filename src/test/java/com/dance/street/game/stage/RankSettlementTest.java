@@ -16,8 +16,8 @@ import com.dance.street.game.domain.vo.MatchRoundScoreVo;
 import com.dance.street.game.domain.vo.RankDetailVo;
 import com.dance.street.game.domain.vo.RankResultVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -25,12 +25,11 @@ import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITMatchService;
 import com.dance.street.game.service.ITPlayerService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
-import com.dance.street.game.service.impl.stage.RankResultService;
+import com.dance.street.game.stage.rank.RankStage;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dhatim.fastexcel.reader.ReadableWorkbook;
 import org.dhatim.fastexcel.reader.Row;
 import org.dhatim.fastexcel.reader.Sheet;
@@ -88,12 +87,11 @@ class RankSettlementTest {
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TPlayerMapper playerMapper;
     @Autowired private TRefereeMapper refereeMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
+    @Autowired private StageService stageService;
+    @Autowired private MatchExecutionService matchResultService;
     @Autowired private ITMatchService matchService;
     @Autowired private ITPlayerService playerService;
-    @Autowired private RankResultService rankResultService;
+    @Autowired private RankStage rankResultService;
 
     /** 排名赛开始后仍可签到加人:新选手加入唯一场次,立即进入裁判打分名单。 */
     @Test
@@ -104,7 +102,7 @@ class RankSettlementTest {
         insertPending(tid, stage.getId(), "选手1", "1", 1);
         insertPending(tid, stage.getId(), "选手2", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         assertEquals(2, realParticipants(match.getId()).size());
 
@@ -139,7 +137,7 @@ class RankSettlementTest {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         List<TMatch> matches = matchesOf(stage.getId());
         assertEquals(1, matches.size(), "单圈排名赛应为 1 场");
         List<TMatchParticipant> parts = realParticipants(matches.get(0).getId());
@@ -161,12 +159,12 @@ class RankSettlementTest {
         matchResultService.submitResult(bo);
 
         // 结算前的排名明细:各维度聚合分已算好
-        RankDetailVo detail = lifecycleService.getRankDetail(stage.getId());
+        RankDetailVo detail = rankResultService.getRankDetail(stage.getId());
         assertNotNull(detail);
         assertEquals(1, detail.getCircles().size(), "单圈应返回 1 个分组");
         assertEquals(4, detail.getCircles().get(0).getCompetitors().size());
 
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
         assertEquals(2, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "按总分取前 2 名晋级");
@@ -199,7 +197,7 @@ class RankSettlementTest {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         List<TMatchParticipant> parts = realParticipants(match.getId());
         assertEquals(3, parts.size(), "3 名选手应全部挂在本场");
@@ -248,7 +246,7 @@ class RankSettlementTest {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
 
-        ServiceException ex = assertThrows(ServiceException.class, () -> lifecycleService.startStage(stage.getId()));
+        ServiceException ex = assertThrows(ServiceException.class, () -> stageService.startStage(stage.getId()));
         assertTrue(ex.getMessage().contains("100%"), "开赛应提示权重合计需为 100%: " + ex.getMessage());
     }
 
@@ -267,7 +265,7 @@ class RankSettlementTest {
         for (int i = 1; i <= 3; i++) {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         List<TMatchParticipant> parts = realParticipants(match.getId());
         submitDimScores(match, judgeA, parts, 90, 80);

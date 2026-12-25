@@ -1,6 +1,6 @@
 package com.dance.street.game.domain.vo;
 
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import lombok.Data;
 
 import java.io.Serial;

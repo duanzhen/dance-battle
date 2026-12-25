@@ -33,9 +33,8 @@ import com.dance.street.game.domain.TReferee;
 import com.dance.street.game.domain.TRefereeStage;
 import com.dance.street.game.domain.TVisScene;
 import com.dance.street.game.domain.TVisWidget;
-import com.dance.street.game.engine.common.enums.StageModeEnum;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.service.ITStageLifecycleService;
+import com.dance.street.game.common.enums.StageModeEnum;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TRefereeStageMapper;
@@ -44,12 +43,14 @@ import com.dance.street.game.mapper.TVisWidgetMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.service.ITTournamentService;
-import com.dance.street.game.service.ITStageService;
-import com.dance.street.game.service.ITStageRosterService;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITVisSceneService;
 import com.dance.street.game.service.ITVisWidgetService;
 import com.dance.street.game.service.ITRefereeService;
 import com.dance.street.game.service.ITRefereeStageService;
+import com.dance.street.game.stage.StageChain;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -63,8 +64,8 @@ import java.util.HashSet;
 import java.util.stream.Collectors;
 
 import tools.jackson.databind.ObjectMapper;
-import com.dance.street.game.engine.common.SnowflakeJson;
-import com.dance.street.game.engine.common.StageFlowSupport;
+import com.dance.street.game.common.SnowflakeJson;
+
 
 /**
  * 赛事主Service业务层处理
@@ -83,14 +84,14 @@ public class TTournamentServiceImpl implements ITTournamentService {
     private final TRefereeStageMapper refereeStageMapper;
     private final TVisSceneMapper visSceneMapper;
     private final TVisWidgetMapper visWidgetMapper;
-    private final ITStageService stageService;
+    private final StageService stageService;
     private final ITVisSceneService visSceneService;
     private final ITVisWidgetService visWidgetService;
     private final ITRefereeService refereeService;
     private final ITRefereeStageService refereeStageService;
     private final TStageMapper stageMapper;
-    private final ITStageRosterService rosterService;
-    private final ITStageLifecycleService stageLifecycleService;
+    private final StageRosterService rosterService;
+    private final AuditionStage auditionStage;
 
     /** 赛事模版:模版编码 → 赛段定义(海选 + 淘汰赛链) */
     private static final Map<String, List<StageDef>> TEMPLATES = buildTemplates();
@@ -545,7 +546,7 @@ public class TTournamentServiceImpl implements ITTournamentService {
         //     圈只由配置侧产生——签到只负责人落进已有的圈,不再补建圈。
         stages.stream()
             .filter(s -> stageCap(s).audition())
-            .forEach(s -> stageLifecycleService.ensureAuditionCircles(s.getId()));
+            .forEach(s -> auditionStage.ensureCircles(s.getId()));
 
         log.info("按模版[{}]创建赛事[{}]完成:{} 个赛段,{} 个对战树 widget,1 个当前场次 widget,2 个背景图片 widget",
             bo.getTemplateCode(), tid, stages.size(), idx);
@@ -704,7 +705,7 @@ public class TTournamentServiceImpl implements ITTournamentService {
             group.setResultFilter("ADVANCE");
             // 圈编号与单/多圈无关:第 k 圈恒为 ZONE-k,单圈也按"第 1 圈名次"取人。
             // (写成"全场名次"来源组的话,赛段后来加圈时这条出口会横跨多圈取错人。)
-            group.setZone(StageFlowSupport.circleZone(1));
+            group.setZone(AuditionStage.circleZone(1));
             group.setRankByZone(true);
             group.setRankStart(1);
             group.setRankEnd(advance);

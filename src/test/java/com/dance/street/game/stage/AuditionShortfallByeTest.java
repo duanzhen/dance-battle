@@ -14,8 +14,8 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterOrderBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -23,10 +23,11 @@ import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -85,10 +86,13 @@ class AuditionShortfallByeTest {
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TRefereeMapper refereeMapper;
     @Autowired private TMatchRefereeMapper matchRefereeMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITStageRosterService rosterService;
-    @Autowired private ITMatchResultService matchResultService;
+    @Autowired private StageService stageService;
+    @Autowired private AuditionStage auditionCircleService;
+    @Autowired private StageCheckInService perCompetitorCheckInService;
+    @Autowired private StageRosterService rosterEntryStore;
+    @Autowired private StageRosterService rosterOverrideService;
+    @Autowired private StageRosterService rosterConfirmationService;
+    @Autowired private MatchExecutionService matchResultService;
 
     /** 海选原定 16 人晋级但只来了 15 人 → 15 人全晋级,下一赛段 16 签表 1 场轮空并当场出结果。 */
     @Test
@@ -100,23 +104,23 @@ class AuditionShortfallByeTest {
         TStageVo round16 = createStage(tid, "16强", "KNOCKOUT", 16L, 8L, audition.getId(),
             knockoutRule(16, 8, false));
 
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         Long judge = insertReferee(tid, "裁判");
         TMatch circle = circlesOf(audition.getId()).get(0);
         bindReferee(circle.getId(), judge, tid);
         for (int i = 1; i <= 15; i++) {
             putPlayer(tid, audition, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(audition.getId());
+        stageService.startStage(audition.getId());
         scoreCircle(circle, judge);
 
-        assertTrue(lifecycleService.completeStage(audition.getId()).getCompleted());
+        assertTrue(stageService.completeStage(audition.getId()).getCompleted());
         assertEquals(15, countOutcome(audition.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "原定 16 人、实到 15 人:15 人应全部晋级,不报错也不补人");
         assertEquals(0, countOutcome(audition.getId(), OutcomeStatusEnum.ELIMINATED.getCode()));
 
-        assertEquals(15, rosterService.applyRoster(round16.getId(), null), "15 人应全部带入下一赛段");
-        lifecycleService.startStage(round16.getId());
+        assertEquals(15, rosterConfirmationService.applyRoster(round16.getId()), "15 人应全部带入下一赛段");
+        stageService.startStage(round16.getId());
 
         List<TMatch> matches = matchesOf(round16.getId());
         assertEquals(8, matches.size(), "16 人签表应为 8 场");
@@ -142,7 +146,7 @@ class AuditionShortfallByeTest {
         for (TMatch m : real) {
             finishByDirector(m.getId());
         }
-        assertTrue(lifecycleService.completeStage(round16.getId()).getCompleted());
+        assertTrue(stageService.completeStage(round16.getId()).getCompleted());
         assertEquals(8, countOutcome(round16.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "7 场真人场 + 1 场轮空 = 8 人晋级");
     }
@@ -157,25 +161,25 @@ class AuditionShortfallByeTest {
         insertCompetitor(tid, r8.getId(), "独苗", "1", 1);
 
         // 8强:1 人实到 + 3 场双方都轮空
-        lifecycleService.startStage(r8.getId());
+        stageService.startStage(r8.getId());
         settleByeMatchesOf(r8.getId());
         assertEquals(3, matchesOf(r8.getId()).stream()
             .filter(m -> realParticipants(m.getId()).isEmpty()).count(), "8 签表应有 3 场双方轮空");
-        assertTrue(lifecycleService.completeStage(r8.getId()).getCompleted());
+        assertTrue(stageService.completeStage(r8.getId()).getCompleted());
         assertEquals(1, countOutcome(r8.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "只有实到的那 1 人晋级,空场次不产生晋级者");
 
         // 4强 / 决赛:对手继续轮空,独苗一路走到底
-        assertEquals(1, rosterService.applyRoster(r4.getId(), null));
-        lifecycleService.startStage(r4.getId());
+        assertEquals(1, rosterConfirmationService.applyRoster(r4.getId()));
+        stageService.startStage(r4.getId());
         settleByeMatchesOf(r4.getId());
-        assertTrue(lifecycleService.completeStage(r4.getId()).getCompleted());
+        assertTrue(stageService.completeStage(r4.getId()).getCompleted());
         assertEquals(1, countOutcome(r4.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
 
-        assertEquals(1, rosterService.applyRoster(fin.getId(), null));
-        lifecycleService.startStage(fin.getId());
+        assertEquals(1, rosterConfirmationService.applyRoster(fin.getId()));
+        stageService.startStage(fin.getId());
         settleByeMatchesOf(fin.getId());
-        assertTrue(lifecycleService.completeStage(fin.getId()).getCompleted());
+        assertTrue(stageService.completeStage(fin.getId()).getCompleted());
         assertEquals(1, countOutcome(fin.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "独苗应在决赛以轮空方式晋级");
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(fin.getId()).getStatus());
@@ -193,7 +197,7 @@ class AuditionShortfallByeTest {
         TStageVo round16 = createStage(tid, "16强", "KNOCKOUT", 16L, 8L, audition.getId(),
             knockoutRule(16, 8, false));
 
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         List<TMatch> circles = circlesOf(audition.getId());
         assertEquals(2, circles.size());
         Long judge1 = insertReferee(tid, "圈1裁判");
@@ -204,19 +208,19 @@ class AuditionShortfallByeTest {
             putPlayer(tid, audition, "选手" + i, String.valueOf(i),
                 circles.get(i <= 8 ? 0 : 1).getId());
         }
-        lifecycleService.startStage(audition.getId());
+        stageService.startStage(audition.getId());
         scoreCircle(circles.get(0), judge1);
         scoreCircle(circles.get(1), judge2);
 
-        assertTrue(lifecycleService.completeStage(audition.getId()).getCompleted());
+        assertTrue(stageService.completeStage(audition.getId()).getCompleted());
         assertEquals(8, countCircleAdvancers(circles.get(0).getId()), "第 1 圈 8 人满额晋级");
         assertEquals(7, countCircleAdvancers(circles.get(1).getId()),
             "第 2 圈只有 7 人,名额不满也应全部晋级,而不是报错或硬凑");
         assertEquals(15, countOutcome(audition.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
 
         placeAllHolding(round16.getId());
-        assertEquals(15, rosterService.applyRoster(round16.getId(), null));
-        lifecycleService.startStage(round16.getId());
+        assertEquals(15, rosterConfirmationService.applyRoster(round16.getId()));
+        stageService.startStage(round16.getId());
         assertEquals(1, matchesOf(round16.getId()).stream()
                 .filter(m -> realParticipants(m.getId()).size() == 1).count(),
             "15 人进 16 签表应恰好 1 场轮空");
@@ -239,17 +243,17 @@ class AuditionShortfallByeTest {
                 + "\"circleAdvanceCounts\":[16]}");
         TStageVo round16 = createStage(tid, "16强", "KNOCKOUT", 16L, 8L, audition.getId(),
             knockoutRule(16, 8, false));
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         bindReferee(circlesOf(audition.getId()).get(0).getId(), insertReferee(tid, "裁判"), tid);
 
         // 海选无人上场:圈场次空场结算,0 人晋级
-        lifecycleService.startStage(audition.getId());
-        assertTrue(lifecycleService.completeStage(audition.getId()).getCompleted());
+        stageService.startStage(audition.getId());
+        assertTrue(stageService.completeStage(audition.getId()).getCompleted());
         assertEquals(0, countOutcome(audition.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
 
-        assertEquals(0, rosterService.applyRoster(round16.getId(), null), "没有人可带入下一赛段");
-        lifecycleService.startStage(round16.getId());
-        assertTrue(lifecycleService.completeStage(round16.getId()).getCompleted(),
+        assertEquals(0, rosterConfirmationService.applyRoster(round16.getId()), "没有人可带入下一赛段");
+        stageService.startStage(round16.getId());
+        assertTrue(stageService.completeStage(round16.getId()).getCompleted(),
             "空赛段应能直接完成,而不是报'赛段无可初始化的参赛方'");
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(round16.getId()).getStatus());
     }
@@ -375,7 +379,7 @@ class AuditionShortfallByeTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(), circleMatchId);
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(), circleMatchId);
     }
 
     private Long insertReferee(Long tid, String name) {
@@ -396,7 +400,7 @@ class AuditionShortfallByeTest {
 
     /** 海选多圈 = 多条入边 → 人先进待落座;模拟导播拖到座位上后再确认名单 */
     private void placeAllHolding(Long stageId) {
-        List<TStageRosterEntry> rows = rosterService.entriesOf(stageId);
+        List<TStageRosterEntry> rows = rosterEntryStore.entriesOf(stageId);
         Set<Long> used = new HashSet<>();
         rows.stream().map(TStageRosterEntry::getSlot).filter(Objects::nonNull).forEach(used::add);
         List<TStageRosterOrderBo.Item> items = new ArrayList<>();
@@ -415,7 +419,7 @@ class AuditionShortfallByeTest {
             used.add(next);
         }
         if (!items.isEmpty()) {
-            rosterService.reorderRoster(stageId, items);
+            rosterOverrideService.reorderRoster(stageId, items);
         }
     }
 }

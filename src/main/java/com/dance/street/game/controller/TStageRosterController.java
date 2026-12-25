@@ -11,9 +11,7 @@ import com.dance.street.game.domain.vo.RosterCandidatesVo;
 import com.dance.street.game.domain.vo.RosterPreviewVo;
 import com.dance.street.game.domain.vo.TStageRosterOverrideVo;
 import com.dance.street.game.domain.vo.TStageRosterVo;
-import com.dance.street.game.service.ITStageRosterService;
-import jakarta.validation.constraints.NotNull;
-import lombok.Data;
+import com.dance.street.game.roster.StageRosterService;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.core.exception.ServiceException;
@@ -31,7 +29,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * 赛段名单(roster)管理接口:名单是赛段属性,一律以 stageId 寻址。
@@ -43,7 +40,7 @@ import java.util.Map;
 @RequestMapping("/game/stage")
 public class TStageRosterController {
 
-    private final ITStageRosterService rosterService;
+    private final StageRosterService rosterService;
 
     /** 出口视角:引用某来源赛段的名单列表 */
     @SaCheckPermission("game:stage:list")
@@ -77,7 +74,7 @@ public class TStageRosterController {
         return R.ok(rosterService.addGroups(stageId, bo));
     }
 
-    /** 删除某一条来源组(按行 ID 定位,不再用数组下标) */
+    /** 删除某一条来源组(按行 ID 定位) */
     @SaCheckPermission("game:stage:edit")
     @Log(title = "删除名单来源组", businessType = BusinessType.UPDATE)
     @DeleteMapping("/{stageId}/roster/groups/{groupId}")
@@ -102,9 +99,8 @@ public class TStageRosterController {
     @Log(title = "确认名单", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
     @PostMapping("/{stageId}/roster/apply")
-    public R<Integer> apply(@PathVariable Long stageId, @RequestBody(required = false) ApplyBody body) {
-        return R.ok(rosterService.applyRoster(stageId,
-            body == null ? null : body.getManualSelections()));
+    public R<Integer> apply(@PathVariable Long stageId) {
+        return R.ok(rosterService.applyRoster(stageId));
     }
 
     /** 显式跳过(本赛段不带人) */
@@ -123,11 +119,7 @@ public class TStageRosterController {
         return R.ok(rosterService.previewAssembled(stageId));
     }
 
-    /**
-     * 按来源组规则重建中间层名单:丢弃本赛段名单上全部人工调整,回到"原始顺序"。
-     *
-     * <p>与"上游一变就全部重新来"同一条规则,只是这里由人手动触发。</p>
-     */
+    /** 按来源组规则重建中间层名单:丢弃本赛段名单上全部人工调整,回到"原始顺序" */
     @SaCheckPermission("game:stage:edit")
     @Log(title = "重建名单", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
@@ -180,7 +172,7 @@ public class TStageRosterController {
         return R.ok();
     }
 
-    /** 批量撤销人工覆盖(一次请求,替代前端逐条 DELETE) */
+    /** 批量撤销人工覆盖 */
     @SaCheckPermission("game:stage:edit")
     @Log(title = "批量撤销名单人工覆盖", businessType = BusinessType.UPDATE)
     @PostMapping("/{stageId}/roster/overrides/batch-delete")
@@ -199,12 +191,7 @@ public class TStageRosterController {
         return R.ok();
     }
 
-    /**
-     * 移动一行到目标座位(或待落位区),并<b>返回移动后的最新名单</b>。
-     *
-     * <p>前端只表达意图("把谁移到哪"),座位计算、占位者换位、空位补齐全在后端,
-     * 前端拿到返回值整份替换即可,不再自己算种子位。</p>
-     */
+    /** 移动一行到目标座位(或待落位区),并返回移动后的最新名单 */
     @SaCheckPermission("game:stage:edit")
     @Log(title = "移动名单行", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
@@ -213,10 +200,7 @@ public class TStageRosterController {
         return R.ok(rosterService.moveRosterRow(stageId, bo));
     }
 
-    /**
-     * 加人(外卡 / 从其他赛段手工拉人),可带 {@code placement=INSERT} 插到某座位并让后面的人后移;
-     * 返回加人后的最新名单。
-     */
+    /** 加人(外卡 / 从其他赛段手工拉人),返回加人后的最新名单 */
     @SaCheckPermission("game:stage:edit")
     @Log(title = "名单加人", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
@@ -225,21 +209,12 @@ public class TStageRosterController {
         return R.ok(rosterService.addRosterRow(stageId, bo));
     }
 
-    /**
-     * 移出名单行(单个/批量),{@code fillGap=true} 表示后面的人整体顶上一位;返回移出后的最新名单。
-     */
+    /** 移出名单行(单个/批量),返回移出后的最新名单 */
     @SaCheckPermission("game:stage:edit")
     @Log(title = "名单移出", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
     @PostMapping("/{stageId}/roster/remove")
     public R<RosterPreviewVo> remove(@PathVariable Long stageId, @RequestBody TStageRosterRemoveBo bo) {
         return R.ok(rosterService.removeRosterRows(stageId, bo));
-    }
-
-    @Data
-    public static class ApplyBody {
-
-        /** 手动选中的源行 ID(兼容旧 MANUAL 整单点选入口) */
-        private Map<Long, List<Long>> manualSelections;
     }
 }

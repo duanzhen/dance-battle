@@ -14,8 +14,8 @@ import com.dance.street.game.domain.bo.ScoreEntryBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.MatchResultVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -23,10 +23,9 @@ import com.dance.street.game.mapper.TMatchRoundMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITRefereeStageService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -94,11 +93,9 @@ class MatchResultStateFlowTest {
     @Autowired
     private com.dance.street.game.mapper.TRoundScoreMapper roundScoreMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
-    @Autowired
-    private ITMatchResultService matchResultService;
+    private MatchExecutionService matchResultService;
     @Autowired
     private ITRefereeStageService refereeStageService;
 
@@ -286,7 +283,7 @@ class MatchResultStateFlowTest {
         Long j1 = assignReferee(tid, stage.getId(), "裁判1");
         Long j2 = addReferee(tid, stage.getId(), "裁判2", j1);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
 
@@ -314,7 +311,7 @@ class MatchResultStateFlowTest {
         Long j1 = assignReferee(tid, stage.getId(), "裁判1");
         Long j2 = addReferee(tid, stage.getId(), "裁判2", j1);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
 
@@ -337,7 +334,7 @@ class MatchResultStateFlowTest {
         Long j1 = assignReferee(tid, stage.getId(), "裁判1");
         Long j2 = addReferee(tid, stage.getId(), "裁判2", j1);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
 
@@ -358,7 +355,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long j1 = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         vote(match.getId(), j1, true);
@@ -390,7 +387,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手A", "1", 1);
         insertPending(tid, stage.getId(), "选手B", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
 
@@ -410,7 +407,7 @@ class MatchResultStateFlowTest {
         Long j1 = assignReferee(tid, stage.getId(), "裁判1");
         addReferee(tid, stage.getId(), "裁判2", j1);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         vote(match.getId(), j1, true);
@@ -436,7 +433,7 @@ class MatchResultStateFlowTest {
         for (int i = 1; i <= 4; i++) {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         List<TMatch> matches = matchesOf(stage.getId());
         TMatch third = matches.stream().filter(m -> "季军赛".equals(m.getName()))
@@ -502,7 +499,7 @@ class MatchResultStateFlowTest {
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
         // 擂台开赛自动创建并开始第一场对决
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch battle = matchesOf(stage.getId()).get(0);
         assertEquals(StageConstants.MATCH_GAMING, battle.getStatus());
 
@@ -532,7 +529,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         assertEquals(1, roundCount(match.getId()), "淘汰赛一个场次初始一轮");
@@ -566,7 +563,7 @@ class MatchResultStateFlowTest {
         Long j1 = assignReferee(tid, stage.getId(), "裁判1");
         addReferee(tid, stage.getId(), "裁判2", j1);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
 
@@ -606,7 +603,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         assertEquals(3, roundCount(match.getId()), "BO3 应在开始场次时一次生成3局");
@@ -640,7 +637,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手A", "1", 1);
         insertPending(tid, stage.getId(), "选手B", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
 
@@ -659,7 +656,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
 
@@ -685,7 +682,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         assertEquals(3, roundCount(match.getId()), "BO3 开赛即应生成3局");
@@ -714,7 +711,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         assertEquals(3, roundCount(match.getId()), "BO3 开赛即应生成3局");
@@ -737,7 +734,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         assertEquals(3, roundCount(match.getId()), "BO3 开赛即应生成3局");
@@ -762,7 +759,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         assertEquals(3, roundCount(match.getId()), "BO3 开赛即应生成3局");
@@ -789,7 +786,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手A", "1", 1);
         insertPending(tid, stage.getId(), "选手B", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         assertEquals(3, roundCount(match.getId()), "BO3 开赛即应生成3局");
@@ -817,7 +814,7 @@ class MatchResultStateFlowTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         assertEquals(3, roundCount(match.getId()), "BO3 开赛即应生成3局");

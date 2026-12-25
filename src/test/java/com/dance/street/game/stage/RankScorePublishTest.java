@@ -17,9 +17,9 @@ import com.dance.street.game.domain.vo.MatchRoundScoreVo;
 import com.dance.street.game.domain.vo.RefereeMatchVo;
 import com.dance.street.game.domain.vo.RankDetailVo;
 import com.dance.street.game.domain.vo.TMatchVo;
-import com.dance.street.game.engine.common.ScorePublishState;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.ScorePublishState;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -27,15 +27,15 @@ import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TVisSceneMapper;
 import com.dance.street.game.mapper.TVisWidgetMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITMatchService;
 import com.dance.street.game.service.ITRefereeStageService;
 import com.dance.street.game.service.IRefereeMatchService;
 import com.dance.street.game.service.impl.WidgetScoreDetailService;
 import com.dance.street.game.service.impl.WidgetScoreDetailStore;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
 import com.dance.street.game.service.impl.ScreenResultMasker;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.rank.RankStage;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -97,9 +97,9 @@ class RankScorePublishTest {
     @Autowired private TMatchParticipantMapper participantMapper;
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TRefereeMapper refereeMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
+    @Autowired private StageService stageService;
+    @Autowired private RankStage rankResultService;
+    @Autowired private MatchExecutionService matchResultService;
     @Autowired private ITMatchService matchService;
     @Autowired private ITRefereeStageService refereeStageService;
     @Autowired private IRefereeMatchService refereeMatchService;
@@ -121,7 +121,7 @@ class RankScorePublishTest {
         insertPending(tid, stage.getId(), "选手1", "1", 1);
         insertPending(tid, stage.getId(), "选手2", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         List<TMatchParticipant> parts = realParticipants(match.getId());
         submitTech(match.getId(), judge, parts, 90);
@@ -147,7 +147,7 @@ class RankScorePublishTest {
         assertTrue(Boolean.TRUE.equals(dim.getRefereeScores().get(0).getScored()), "应标记该裁判已打");
         assertNull(dim.getRefereeScores().get(0).getScore(), "已打格子不得带出分数");
 
-        RankDetailVo hiddenDetail = lifecycleService.getRankDetail(stage.getId());
+        RankDetailVo hiddenDetail = rankResultService.getRankDetail(stage.getId());
         assertNull(hiddenDetail.getCircles().get(0).getCompetitors().get(0).getScoreValue(),
             "rank-detail 公布前应隐藏分数");
         assertNull(hiddenDetail.getCircles().get(0).getCompetitors().get(0).getRankInMatch(),
@@ -175,7 +175,7 @@ class RankScorePublishTest {
         TMatchVo publicAfter = copyAndMask(directorMatch(stage.getId(), match.getId()));
         assertEquals(0, new BigDecimal("90").compareTo(publicAfter.getRoundScores().get(0).getScore()),
             "公布后公共端应露分");
-        RankDetailVo shown = lifecycleService.getRankDetail(stage.getId());
+        RankDetailVo shown = rankResultService.getRankDetail(stage.getId());
         assertNotNull(shown.getCircles().get(0).getCompetitors().get(0).getScoreValue(),
             "已公布但未结算时 rank-detail 应露分");
 
@@ -183,7 +183,7 @@ class RankScorePublishTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.roundScores[0].score").value(90));
 
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageService.queryById(stage.getId()).getStatus());
         assertEquals(1, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "完成赛段后才晋级");
@@ -198,7 +198,7 @@ class RankScorePublishTest {
         insertPending(tid, stage.getId(), "选手1", "1", 1);
         insertPending(tid, stage.getId(), "选手2", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         submitTech(match.getId(), judge, realParticipants(match.getId()), 80);
 
@@ -211,7 +211,7 @@ class RankScorePublishTest {
         TMatchVo publicVo = copyAndMask(directorMatch(stage.getId(), match.getId()));
         assertEquals(0, new BigDecimal("80").compareTo(publicVo.getRoundScores().get(0).getScore()),
             "AUTO 公共端应实时露分");
-        assertNotNull(lifecycleService.getRankDetail(stage.getId())
+        assertNotNull(rankResultService.getRankDetail(stage.getId())
             .getCircles().get(0).getCompetitors().get(0).getScoreValue());
     }
 
@@ -233,7 +233,7 @@ class RankScorePublishTest {
         insertPending(tid, stage.getId(), "选手1", "1", 1);
         insertPending(tid, stage.getId(), "选手2", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         MatchRoundScoreVo row = directorMatch(stage.getId(), match.getId()).getRoundScores().get(0);
 
@@ -259,7 +259,7 @@ class RankScorePublishTest {
         Long judge = assignReferee(tid, stage.getId(), "裁判A");
         insertPending(tid, stage.getId(), "选手1", "1", 1);
         insertPending(tid, stage.getId(), "选手2", "2", 2);
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         List<TMatchParticipant> parts = realParticipants(match.getId());
 
@@ -309,7 +309,7 @@ class RankScorePublishTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         voteLeft(match.getId(), judge);
@@ -354,7 +354,7 @@ class RankScorePublishTest {
         assignReferee(tid, stage.getId(), "裁判A");
         insertPending(tid, stage.getId(), "选手1", "1", 1);
         insertPending(tid, stage.getId(), "选手2", "2", 2);
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         ServiceException ex = assertThrows(ServiceException.class,
             () -> matchResultService.publishResult(match.getId()));
@@ -371,7 +371,7 @@ class RankScorePublishTest {
         Long judge = assignReferee(tid, stage.getId(), "裁判A", "ref-rank-mask");
         insertPending(tid, stage.getId(), "选手1", "1", 1);
         insertPending(tid, stage.getId(), "选手2", "2", 2);
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         List<TMatchParticipant> parts = realParticipants(match.getId());
         submitTech(match.getId(), judge, parts, 90);
@@ -441,7 +441,7 @@ class RankScorePublishTest {
         insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = assignReferee(tid, stage.getId(), "裁判1", "ref-ko-mask");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         voteLeft(match.getId(), judge);

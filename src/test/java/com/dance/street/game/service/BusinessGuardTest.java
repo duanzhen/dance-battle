@@ -14,8 +14,8 @@ import com.dance.street.game.domain.bo.TRoundScoreBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageConfigBo;
 import com.dance.street.game.domain.bo.TTournamentTemplateBo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -23,6 +23,8 @@ import com.dance.street.game.mapper.TMatchRoundMapper;
 import com.dance.street.game.mapper.TRoundScoreMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
+import com.dance.street.game.service.impl.MatchCurrentCompetitorStore;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -69,13 +71,13 @@ class BusinessGuardTest {
     @Autowired private TMatchParticipantMapper participantMapper;
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TRoundScoreMapper scoreMapper;
-    @Autowired private ITStageService stageService;
+    @Autowired private StageService stageService;
+    @Autowired private MatchCurrentCompetitorStore matchCurrentCompetitorStore;
     @Autowired private ITTournamentService tournamentService;
     @Autowired private ITMatchService matchService;
     @Autowired private ITMatchParticipantService participantService;
     @Autowired private ITCompetitorService competitorService;
     @Autowired private ITRoundScoreService scoreService;
-    @Autowired private ITStageLifecycleService lifecycleService;
 
     @Test
     void stageConfigCannotBypassStateMachineOrStartedConfigLock() {
@@ -208,9 +210,9 @@ class BusinessGuardTest {
         setStageStatus(stage.getId(), StageConstants.STAGE_GAMING);
         setMatchStatus(match.getId(), StageConstants.MATCH_GAMING);
 
-        assertDoesNotThrow(() -> lifecycleService.setMatchCurrentCompetitor(match.getId(), attached.getId()));
+        assertDoesNotThrow(() -> matchCurrentCompetitorStore.setMatchCurrentCompetitor(match.getId(), attached.getId()));
         assertThrows(ServiceException.class,
-            () -> lifecycleService.setMatchCurrentCompetitor(match.getId(), other.getId()));
+            () -> matchCurrentCompetitorStore.setMatchCurrentCompetitor(match.getId(), other.getId()));
     }
 
     @Test

@@ -10,7 +10,7 @@ import com.dance.street.game.service.IRefereeMatchService;
 import com.dance.street.game.service.ITMatchRefereeService;
 import com.dance.street.game.service.ITRefereeService;
 import com.dance.street.game.service.ITRefereeStageService;
-import com.dance.street.game.service.ITStageLifecycleService;
+import com.dance.street.game.stage.StageService;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.dromara.common.core.exception.ServiceException;
@@ -38,18 +38,18 @@ public class McpRefereeTools implements IMcpTool {
     private final ITRefereeStageService refereeStageService;
     private final ITMatchRefereeService matchRefereeService;
     private final IRefereeMatchService refereeMatchService;
-    private final ITStageLifecycleService lifecycleService;
+    private final StageService stageService;
 
     public McpRefereeTools(ITRefereeService refereeService,
                            ITRefereeStageService refereeStageService,
                            ITMatchRefereeService matchRefereeService,
                            IRefereeMatchService refereeMatchService,
-                           ITStageLifecycleService lifecycleService) {
+                           StageService stageService) {
         this.refereeService = refereeService;
         this.refereeStageService = refereeStageService;
         this.matchRefereeService = matchRefereeService;
         this.refereeMatchService = refereeMatchService;
-        this.lifecycleService = lifecycleService;
+        this.stageService = stageService;
     }
 
     @Override
@@ -108,7 +108,7 @@ public class McpRefereeTools implements IMcpTool {
                 case "assign_stage_referees" -> {
                     StageRefereeBo bo = McpToolSupport.requiredObject(
                         arguments, "data", StageRefereeBo.class);
-                    lifecycleService.assertRefereesEditable(bo.getStageId());
+                    stageService.assertRefereesEditable(bo.getStageId());
                     refereeStageService.assignReferees(bo);
                     yield Map.of("assigned", true);
                 }

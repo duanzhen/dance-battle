@@ -10,16 +10,17 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.ArenaOverviewVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.arena.ArenaStage;
+import com.dance.street.game.stage.freematch.FreeMatchStage;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,11 +78,13 @@ class ArenaFreeMatchFlowTest {
     @Autowired
     private TCompetitorMapper competitorMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private ArenaStage arenaStageService;
     @Autowired
-    private ITMatchResultService matchResultService;
+    private FreeMatchStage freeMatchStageService;
+    @Autowired
+    private MatchExecutionService matchResultService;
 
     private Long newTournament(String name) {
         TTournament t = new TTournament();
@@ -167,13 +170,13 @@ class ArenaFreeMatchFlowTest {
             ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i));
         }
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         List<TMatch> matches = matchesOf(stage.getId());
         assertEquals(1, matches.size(), "擂台赛开赛应自动创建第一场对决");
         assertEquals(StageConstants.MATCH_GAMING, matches.get(0).getStatus(),
             "擂台赛场次创建即为进行中");
 
-        ArenaOverviewVo overview = lifecycleService.getArenaOverview(stage.getId());
+        ArenaOverviewVo overview = arenaStageService.getArenaOverview(stage.getId());
         assertEquals(4, overview.getQueue().size(), "队列应含全部 4 名参赛者");
         List<TMatchParticipant> first = realParticipants(matches.get(0).getId());
         assertEquals(ids.get(0), first.get(0).getCompetitorId(), "队首为擂主");
@@ -183,7 +186,7 @@ class ArenaFreeMatchFlowTest {
         finishInPlace(matches.get(0).getId());
 
         // 下一场:胜者继续守擂,败者回到队尾
-        lifecycleService.startNextArenaMatch(stage.getId());
+        arenaStageService.startNextArenaMatch(stage.getId());
         matches = matchesOf(stage.getId());
         assertEquals(2, matches.size(), "应创建第二场对决");
         List<TMatchParticipant> second = realParticipants(matches.get(1).getId());
@@ -192,7 +195,7 @@ class ArenaFreeMatchFlowTest {
 
         finishInPlace(matches.get(1).getId());
 
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
         assertEquals(1, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "擂台赛只产生 1 名晋级(冠军)");
@@ -212,22 +215,22 @@ class ArenaFreeMatchFlowTest {
             ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i));
         }
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch current = matchesOf(stage.getId()).get(0);
         assertEquals(ids.get(1), realParticipants(current.getId()).get(1).getCompetitorId());
 
         // 临时弃权:当前对决里被替换,后续仍排队
-        lifecycleService.tempWithdrawArenaCompetitor(stage.getId(), ids.get(1));
+        arenaStageService.tempWithdrawArenaCompetitor(stage.getId(), ids.get(1));
         List<TMatchParticipant> after = realParticipants(current.getId());
         assertEquals(2, after.size(), "补位后仍应是 2 人对决");
         assertTrue(after.stream().noneMatch(p -> ids.get(1).equals(p.getCompetitorId())),
             "临时弃权者应被换下当前对决");
 
         // 永久弃权:标记 WITHDRAWN,不再出现在队列中
-        lifecycleService.withdrawArenaCompetitor(stage.getId(), ids.get(3));
+        arenaStageService.withdrawArenaCompetitor(stage.getId(), ids.get(3));
         assertEquals(OutcomeStatusEnum.WITHDRAWN.getCode(),
             competitorMapper.selectById(ids.get(3)).getOutcomeStatus());
-        ArenaOverviewVo overview = lifecycleService.getArenaOverview(stage.getId());
+        ArenaOverviewVo overview = arenaStageService.getArenaOverview(stage.getId());
         assertTrue(overview.getQueue().stream()
                 .noneMatch(q -> ids.get(3).equals(q.getCompetitorId())),
             "弃权者不应出现在队列中");
@@ -249,14 +252,14 @@ class ArenaFreeMatchFlowTest {
         }
         Long skipped = ids.get(1);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch first = matchesOf(stage.getId()).get(0);
         assertEquals(skipped, realParticipants(first.getId()).get(1).getCompetitorId(),
             "被临时弃权的应是队次(挑战者)");
 
-        lifecycleService.tempWithdrawArenaCompetitor(stage.getId(), skipped);
+        arenaStageService.tempWithdrawArenaCompetitor(stage.getId(), skipped);
 
-        ArenaOverviewVo now = lifecycleService.getArenaOverview(stage.getId());
+        ArenaOverviewVo now = arenaStageService.getArenaOverview(stage.getId());
         assertEquals(skipped, now.getQueue().get(now.getQueue().size() - 1).getCompetitorId(),
             "临时弃权当下应排到队尾");
 
@@ -267,7 +270,7 @@ class ArenaFreeMatchFlowTest {
                 .findFirst()
                 .orElse(null);
             if (gaming == null) {
-                lifecycleService.startNextArenaMatch(stage.getId());
+                arenaStageService.startNextArenaMatch(stage.getId());
                 gaming = matchesOf(stage.getId()).stream()
                     .filter(m -> StageConstants.MATCH_GAMING.equals(m.getStatus()))
                     .findFirst()
@@ -297,8 +300,8 @@ class ArenaFreeMatchFlowTest {
             ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i));
         }
 
-        lifecycleService.startStage(stage.getId());
-        assertEquals(7, lifecycleService.getArenaOverview(stage.getId()).getQueue().size(),
+        stageService.startStage(stage.getId());
+        assertEquals(7, arenaStageService.getArenaOverview(stage.getId()).getQueue().size(),
             "队列应为实际签到的 7 人");
 
         java.util.Set<Long> played = new java.util.HashSet<>();
@@ -309,7 +312,7 @@ class ArenaFreeMatchFlowTest {
                 .findFirst()
                 .orElse(null);
             if (gaming == null) {
-                lifecycleService.startNextArenaMatch(stage.getId());
+                arenaStageService.startNextArenaMatch(stage.getId());
                 gaming = matchesOf(stage.getId()).stream()
                     .filter(m -> StageConstants.MATCH_GAMING.equals(m.getStatus()))
                     .findFirst()
@@ -328,12 +331,12 @@ class ArenaFreeMatchFlowTest {
             bo.setOutcomes(outcomes);
             matchResultService.submitResult(bo);
 
-            assertEquals(7, lifecycleService.getArenaOverview(stage.getId()).getQueue().size(),
+            assertEquals(7, arenaStageService.getArenaOverview(stage.getId()).getQueue().size(),
                 "每场之后队列都不应丢人");
         }
         assertEquals(7, played.size(), "6 场之内 7 个人都应上过场");
 
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
         assertEquals(1, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "擂台赛只产生 1 名冠军晋级");
@@ -363,10 +366,10 @@ class ArenaFreeMatchFlowTest {
         for (int i = 1; i <= 4; i++) {
             ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i));
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         drawCurrentMatch(stage.getId());
 
-        ArenaOverviewVo byDefault = lifecycleService.getArenaOverview(stage.getId());
+        ArenaOverviewVo byDefault = arenaStageService.getArenaOverview(stage.getId());
         List<Long> firstPair = List.of(ids.get(0), ids.get(1));
         for (ArenaOverviewVo.CompetitorInfo c : byDefault.getQueue()) {
             int expected = firstPair.contains(c.getCompetitorId()) ? 1 : 0;
@@ -381,10 +384,10 @@ class ArenaFreeMatchFlowTest {
         for (int i = 1; i <= 4; i++) {
             insertPending(tid2, stage2.getId(), "选手" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(stage2.getId());
+        stageService.startStage(stage2.getId());
         drawCurrentMatch(stage2.getId());
 
-        ArenaOverviewVo disabled = lifecycleService.getArenaOverview(stage2.getId());
+        ArenaOverviewVo disabled = arenaStageService.getArenaOverview(stage2.getId());
         assertTrue(disabled.getQueue().stream().allMatch(c -> c.getPoints() == null || c.getPoints() == 0),
             "关闭平局加分后,平局双方都不得分");
     }
@@ -415,10 +418,10 @@ class ArenaFreeMatchFlowTest {
             ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i));
         }
         Long absent = ids.get(7);
-        lifecycleService.withdrawArenaCompetitor(stage.getId(), absent);
+        arenaStageService.withdrawArenaCompetitor(stage.getId(), absent);
 
-        lifecycleService.startStage(stage.getId());
-        ArenaOverviewVo overview = lifecycleService.getArenaOverview(stage.getId());
+        stageService.startStage(stage.getId());
+        ArenaOverviewVo overview = arenaStageService.getArenaOverview(stage.getId());
         assertEquals(7, overview.getQueue().size(), "1 人弃权后队列应为 7 人");
         assertTrue(overview.getQueue().stream().noneMatch(q -> absent.equals(q.getCompetitorId())),
             "弃权者不应出现在队列里");
@@ -438,17 +441,17 @@ class ArenaFreeMatchFlowTest {
         Long c = insertPending(tid, stage.getId(), "选手C", "3", 3);
         Long d = insertPending(tid, stage.getId(), "选手D", "4", 4);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(0, matchesOf(stage.getId()).size(), "自由对抗开赛不生成任何对阵");
 
         // 手动添加一场对战
-        Long m1 = lifecycleService.createFreeMatch(stage.getId(), a, b);
+        Long m1 = freeMatchStageService.createFreeMatch(stage.getId(), a, b);
         assertEquals(StageConstants.MATCH_PENDING, matchMapper.selectById(m1).getStatus(),
             "手动添加的对战应为待开始");
 
         // 误加一场后删除
-        Long m2 = lifecycleService.createFreeMatch(stage.getId(), c, d);
-        lifecycleService.deleteFreeMatch(m2);
+        Long m2 = freeMatchStageService.createFreeMatch(stage.getId(), c, d);
+        freeMatchStageService.deleteFreeMatch(m2);
         assertNull(matchMapper.selectById(m2), "误加的对战应可删除");
 
         // 开始并判定第一场:A 胜
@@ -457,7 +460,7 @@ class ArenaFreeMatchFlowTest {
         assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(m1).getStatus());
 
         // 手动指定晋级者:A、C 晋级,其余淘汰
-        int advanced = lifecycleService.selectFreeMatchAdvancers(stage.getId(), List.of(a, c));
+        int advanced = freeMatchStageService.selectFreeMatchAdvancers(stage.getId(), List.of(a, c));
         assertEquals(2, advanced, "手动指定 2 人晋级");
         assertEquals(2, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
         assertEquals(2, countOutcome(stage.getId(), OutcomeStatusEnum.ELIMINATED.getCode()));
@@ -469,7 +472,7 @@ class ArenaFreeMatchFlowTest {
             "{\"mode\":\"KNOCKOUT\",\"knockout\":{\"teamsCount\":2,\"advanceCount\":1},"
                 + "\"scoring\":{\"matchMode\":\"STANDARD\"}}");
         assertThrows(RuntimeException.class,
-            () -> lifecycleService.createFreeMatch(knockout.getId(), a, b),
+            () -> freeMatchStageService.createFreeMatch(knockout.getId(), a, b),
             "非自由对抗赛段不允许手动加场");
     }
 }

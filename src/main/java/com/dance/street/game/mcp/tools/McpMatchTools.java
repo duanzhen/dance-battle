@@ -4,12 +4,14 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TMatchBo;
 import com.dance.street.game.domain.bo.TMatchRoundBo;
 import com.dance.street.game.domain.bo.TRoundScoreBo;
+import com.dance.street.game.match.MatchExecutionService;
 import com.dance.street.game.mcp.IMcpTool;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITMatchRoundService;
 import com.dance.street.game.service.ITMatchService;
 import com.dance.street.game.service.ITRoundScoreService;
-import com.dance.street.game.service.ITStageLifecycleService;
+import com.dance.street.game.service.impl.MatchCurrentCompetitorStore;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.freematch.FreeMatchStage;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.dromara.common.core.exception.ServiceException;
@@ -37,19 +39,25 @@ public class McpMatchTools implements IMcpTool {
     );
 
     private final ITMatchService matchService;
-    private final ITMatchResultService resultService;
-    private final ITStageLifecycleService lifecycleService;
+    private final MatchExecutionService resultService;
+    private final AuditionStage auditionStage;
+    private final FreeMatchStage freeMatchStage;
+    private final MatchCurrentCompetitorStore currentCompetitorStore;
     private final ITMatchRoundService roundService;
     private final ITRoundScoreService scoreService;
 
     public McpMatchTools(ITMatchService matchService,
-                         ITMatchResultService resultService,
-                         ITStageLifecycleService lifecycleService,
+                         MatchExecutionService resultService,
+                         AuditionStage auditionStage,
+                         FreeMatchStage freeMatchStage,
+                         MatchCurrentCompetitorStore currentCompetitorStore,
                          ITMatchRoundService roundService,
                          ITRoundScoreService scoreService) {
         this.matchService = matchService;
         this.resultService = resultService;
-        this.lifecycleService = lifecycleService;
+        this.auditionStage = auditionStage;
+        this.freeMatchStage = freeMatchStage;
+        this.currentCompetitorStore = currentCompetitorStore;
         this.roundService = roundService;
         this.scoreService = scoreService;
     }
@@ -139,36 +147,36 @@ public class McpMatchTools implements IMcpTool {
                         McpToolSupport.requiredLong(arguments, "roundSequence"));
                     yield Map.of("reset", true);
                 }
-                case "current_competitor" -> lifecycleService.getMatchCurrentCompetitor(
+                case "current_competitor" -> currentCompetitorStore.getMatchCurrentCompetitor(
                     McpToolSupport.requiredLong(arguments, "matchId"));
                 case "set_current_competitor" -> {
                     if (!arguments.containsKey("currentCompetitorId")) {
                         yield Map.of("updated", false, "unchanged", true);
                     }
-                    lifecycleService.setMatchCurrentCompetitor(
+                    currentCompetitorStore.setMatchCurrentCompetitor(
                         McpToolSupport.requiredLong(arguments, "matchId"),
                         McpToolSupport.optionalLong(arguments, "currentCompetitorId")
                     );
                     yield Map.of("updated", true);
                 }
                 case "designate_tiebreak_advance" -> {
-                    resultService.designateAuditionTiebreakAdvance(
+                    auditionStage.designateTiebreakAdvance(
                         McpToolSupport.requiredLong(arguments, "matchId"),
                         McpToolSupport.longList(arguments, "competitorIds")
                     );
                     yield Map.of("designated", true);
                 }
-                case "create_free_match" -> lifecycleService.createFreeMatch(
+                case "create_free_match" -> freeMatchStage.createFreeMatch(
                     McpToolSupport.requiredLong(arguments, "stageId"),
                     McpToolSupport.requiredLong(arguments, "competitorAId"),
                     McpToolSupport.requiredLong(arguments, "competitorBId")
                 );
                 case "delete_free_match" -> {
-                    lifecycleService.deleteFreeMatch(
+                    freeMatchStage.deleteFreeMatch(
                         McpToolSupport.requiredLong(arguments, "matchId"));
                     yield Map.of("deleted", true);
                 }
-                case "select_free_advancers" -> lifecycleService.selectFreeMatchAdvancers(
+                case "select_free_advancers" -> freeMatchStage.selectFreeMatchAdvancers(
                     McpToolSupport.requiredLong(arguments, "stageId"),
                     McpToolSupport.longList(arguments, "competitorIds")
                 );

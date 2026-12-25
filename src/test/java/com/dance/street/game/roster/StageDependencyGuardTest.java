@@ -8,14 +8,12 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -63,9 +61,10 @@ class StageDependencyGuardTest {
     @Autowired private TTournamentMapper tournamentMapper;
     @Autowired private TStageMapper stageMapper;
     @Autowired private TCompetitorMapper competitorMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterGroupService;
+    @Autowired private StageRosterService rosterGroupStore;
+    @Autowired private StageRosterService rosterConfirmationService;
 
     /**
      * 并行分支:链上前一段还在跑,但只要目标赛段的来源都结算了,就能开赛。
@@ -85,13 +84,13 @@ class StageDependencyGuardTest {
         fromA.setSourceStageId(a.getId());
         fromA.setResultFilter(OutcomeStatusEnum.ADVANCE.getCode());
         fromA.setFillMode("AUTO");
-        rosterService.addGroups(b.getId(), fromA);
-        Long generated = rosterService.groupsOfStage(b.getId()).stream()
+        rosterGroupService.addGroups(b.getId(), fromA);
+        Long generated = rosterGroupStore.groupsOfStage(b.getId()).stream()
             .filter(g -> Integer.valueOf(1).equals(g.getGenerated()))
             .map(TStageRosterGroupBo::getId)
             .findFirst().orElse(null);
         if (generated != null) {
-            rosterService.removeGroup(b.getId(), generated);
+            rosterGroupService.removeGroup(b.getId(), generated);
         }
 
         // A 结算并给 B 落一个晋级者,确认名单;Z 仍在进行中(链上前一段没打完)
@@ -100,10 +99,10 @@ class StageDependencyGuardTest {
         settle(z.getId());
         stageMapper.update(null, Wrappers.<TStage>lambdaUpdate()
             .eq(TStage::getId, z.getId()).set(TStage::getStatus, StageConstants.STAGE_GAMING));
-        rosterService.applyRoster(b.getId(), null);
+        rosterConfirmationService.applyRoster(b.getId());
 
         assertNotNull(competitorMapper.selectById(advancer));
-        assertDoesNotThrow(() -> lifecycleService.startStage(b.getId()),
+        assertDoesNotThrow(() -> stageService.startStage(b.getId()),
             "来源(A)已结束就应能开 B,不受链上前一段(Z)未结束影响");
     }
 
@@ -115,7 +114,7 @@ class StageDependencyGuardTest {
         TStageVo b = newStage(tid, "B", a.getId());
 
         ServiceException ex = assertThrows(ServiceException.class,
-            () -> lifecycleService.startStage(b.getId()));
+            () -> stageService.startStage(b.getId()));
         assertTrue(ex.getMessage().contains("名单来源") && ex.getMessage().contains("A"),
             "报错应点名未结束的来源赛段,实际: " + ex.getMessage());
     }
@@ -129,20 +128,20 @@ class StageDependencyGuardTest {
         TStageVo c = newStage(tid, "C", b.getId());
 
         ServiceException direct = assertThrows(ServiceException.class,
-            () -> rosterService.addGroups(a.getId(), sourceBo(b.getId())));
+            () -> rosterGroupService.addGroups(a.getId(), sourceBo(b.getId())));
         assertTrue(direct.getMessage().contains("必须排在"), "应拦直接反向边: " + direct.getMessage());
 
         // 跨级反向也拦:C 排在 A 之后,不能当 A 的来源
         ServiceException indirect = assertThrows(ServiceException.class,
-            () -> rosterService.addGroups(a.getId(), sourceBo(c.getId())));
+            () -> rosterGroupService.addGroups(a.getId(), sourceBo(c.getId())));
         assertTrue(indirect.getMessage().contains("必须排在"), "应拦跨级反向边: " + indirect.getMessage());
 
         ServiceException selfLoop = assertThrows(ServiceException.class,
-            () -> rosterService.addGroups(a.getId(), sourceBo(a.getId())));
+            () -> rosterGroupService.addGroups(a.getId(), sourceBo(a.getId())));
         assertTrue(selfLoop.getMessage().contains("自身"), "应拦自身来源: " + selfLoop.getMessage());
 
         // 正向跨级(海选 → 决赛这种直入)是允许的
-        assertDoesNotThrow(() -> rosterService.addGroups(c.getId(), sourceBo(a.getId())),
+        assertDoesNotThrow(() -> rosterGroupService.addGroups(c.getId(), sourceBo(a.getId())),
             "来源排在目标之前即可跨级连边");
     }
 
@@ -161,13 +160,13 @@ class StageDependencyGuardTest {
         TStageVo c = newStage(tid, "C", b.getId());
 
         // 把 C 的来源换成 A(先加 A→C 边,再删掉建段自动补的"B→C"衔接边),形成分支 A→B / A→C
-        rosterService.addGroups(c.getId(), sourceBo(a.getId()));
-        Long generated = rosterService.groupsOfStage(c.getId()).stream()
+        rosterGroupService.addGroups(c.getId(), sourceBo(a.getId()));
+        Long generated = rosterGroupStore.groupsOfStage(c.getId()).stream()
             .filter(g -> Integer.valueOf(1).equals(g.getGenerated()))
             .map(TStageRosterGroupBo::getId)
             .findFirst().orElse(null);
         if (generated != null) {
-            rosterService.removeGroup(c.getId(), generated);
+            rosterGroupService.removeGroup(c.getId(), generated);
         }
 
         // A 结算并给出两名晋级者
@@ -176,12 +175,12 @@ class StageDependencyGuardTest {
         settle(a.getId());
 
         // C 先跳过中间态确认名单,并进入进行中(模拟两段并行,C 已在 GAMING)
-        assertEquals(2, lifecycleService.confirmStageRoster(c.getId()));
+        assertEquals(2, rosterConfirmationService.applyRoster(c.getId()));
         stageMapper.update(null, Wrappers.<TStage>lambdaUpdate()
             .eq(TStage::getId, c.getId()).set(TStage::getStatus, StageConstants.STAGE_GAMING));
 
         // B 再跳过中间态:旧口径会因 C(M 的兄弟下游)已在 GAMING 抛错,新口径只装配 B 自己
-        assertDoesNotThrow(() -> lifecycleService.confirmStageRoster(b.getId()),
+        assertDoesNotThrow(() -> rosterConfirmationService.applyRoster(b.getId()),
             "跳过中间态只应装配本赛段,不能被兄弟赛段的进行状态拦住");
         assertEquals(2, competitorMapper.selectCount(Wrappers.<TCompetitor>lambdaQuery()
             .eq(TCompetitor::getStageId, b.getId())));

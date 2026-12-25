@@ -13,18 +13,16 @@ import com.dance.street.game.domain.bo.TStageRosterBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.StageCompleteVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TStageRosterEntryMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -96,10 +94,9 @@ class MergeRosterConcurrencyTest {
     @Autowired private TMatchParticipantMapper participantMapper;
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TStageRosterEntryMapper entryMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private MatchExecutionService matchResultService;
+    @Autowired private StageRosterService rosterGroupService;
 
     @Test
     void concurrentBranchSettlementIntoSameMergeStageKeepsHoldingRowsIntact() throws Exception {
@@ -127,8 +124,8 @@ class MergeRosterConcurrencyTest {
         insertPending(tid, b.getId(), "B2_" + round, "2", 2);
 
         // 两条分支各自开赛、打完,各产生 1 名晋级者(A、B 同时处于进行中)
-        lifecycleService.startStage(a.getId());
-        lifecycleService.startStage(b.getId());
+        stageService.startStage(a.getId());
+        stageService.startStage(b.getId());
         finishByDirector(matchesOf(a.getId()).get(0).getId());
         finishByDirector(matchesOf(b.getId()).get(0).getId());
 
@@ -138,8 +135,8 @@ class MergeRosterConcurrencyTest {
         assertNotNull(bWinner, "分支 B 应有 1 名晋级者");
 
         // 同时完成两条分支:两边都会重建汇合段 X 的中间层
-        runConcurrently(() -> lifecycleService.completeStage(a.getId()),
-            () -> lifecycleService.completeStage(b.getId()));
+        runConcurrently(() -> stageService.completeStage(a.getId()),
+            () -> stageService.completeStage(b.getId()));
 
         assertEquals(StageConstants.STAGE_SETTLED, statusOf(a.getId()), "分支 A 应结算为 SETTLED");
         assertEquals(StageConstants.STAGE_SETTLED, statusOf(b.getId()), "分支 B 应结算为 SETTLED");
@@ -216,16 +213,16 @@ class MergeRosterConcurrencyTest {
         external.setFillMode("STREAM");
         external.setQuota(0);
         bo.setGroups(List.of(external));
-        rosterService.addGroups(stage.getId(), bo);
+        rosterGroupService.addGroups(stage.getId(), bo);
 
-        List<Long> chainSources = rosterService.listByTarget(stage.getId()).stream()
+        List<Long> chainSources = rosterGroupService.listByTarget(stage.getId()).stream()
             .filter(vo -> vo.getGroups() != null)
             .flatMap(vo -> vo.getGroups().stream())
             .filter(g -> g.getSourceStageId() != null && g.getId() != null)
             .map(TStageRosterGroupBo::getId)
             .toList();
         for (Long gid : chainSources) {
-            rosterService.removeGroup(stage.getId(), gid);
+            rosterGroupService.removeGroup(stage.getId(), gid);
         }
     }
 
@@ -238,7 +235,7 @@ class MergeRosterConcurrencyTest {
         g.setFillMode("AUTO");
         g.setQuota(0);
         bo.setGroups(List.of(g));
-        rosterService.addGroups(target.getId(), bo);
+        rosterGroupService.addGroups(target.getId(), bo);
     }
 
     private void insertPending(Long tid, Long stageId, String name, String number, int seed) {

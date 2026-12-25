@@ -14,20 +14,20 @@ import com.dance.street.game.domain.bo.TTournamentTemplateBo;
 import com.dance.street.game.domain.vo.TPlayerVo;
 import com.dance.street.game.domain.vo.TStageVo;
 import com.dance.street.game.domain.vo.TTournamentVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITPlayerService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITTournamentService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.arena.ArenaStage;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,10 +99,10 @@ class TemplateFullLifecycleE2ETest {
 
     @Autowired private ITTournamentService tournamentService;
     @Autowired private ITPlayerService playerService;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITStageRosterService rosterService;
-    @Autowired private ITMatchResultService matchResultService;
+    @Autowired private StageService stageService;
+    @Autowired private ArenaStage arenaStageService;
+    @Autowired private StageRosterService rosterConfirmationService;
+    @Autowired private MatchExecutionService matchResultService;
     @Autowired private TStageMapper stageMapper;
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TMatchMapper matchMapper;
@@ -216,7 +216,7 @@ class TemplateFullLifecycleE2ETest {
         List<Long> referees = refereeIdsOf(audition.getTournamentId());
         assertEquals(2, referees.size(), "模板按 refereeNames 建了 2 名裁判");
 
-        lifecycleService.startStage(stageId);
+        stageService.startStage(stageId);
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stageId).getStatus(),
             "海选开赛后应进入进行中");
 
@@ -240,7 +240,7 @@ class TemplateFullLifecycleE2ETest {
             matchResultService.submitResult(bo);
         }
 
-        lifecycleService.completeStage(stageId);
+        stageService.completeStage(stageId);
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stageId).getStatus(),
             "海选应正常结束");
         assertEquals(players, countOutcome(stageId, OutcomeStatusEnum.ADVANCE.getCode()),
@@ -254,7 +254,7 @@ class TemplateFullLifecycleE2ETest {
         int entrants = applyRosterIfNeeded(stageId);
         assertEquals(0, entrants % 2, "淘汰赛人数应为偶数(无轮空):" + entrants);
 
-        lifecycleService.startStage(stageId);
+        stageService.startStage(stageId);
         List<TMatch> matches = matchesOf(stageId);
         assertEquals(entrants / 2, matches.size(), stage.getName() + " 应有 " + (entrants / 2) + " 场对决");
 
@@ -266,7 +266,7 @@ class TemplateFullLifecycleE2ETest {
             finishMatch(match.getId(), parts.get(0).getCompetitorId());
         }
 
-        lifecycleService.completeStage(stageId);
+        stageService.completeStage(stageId);
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stageId).getStatus(),
             stage.getName() + " 应正常结束");
         assertEquals(0, matchesOf(stageId).stream()
@@ -282,7 +282,7 @@ class TemplateFullLifecycleE2ETest {
         int entrants = applyRosterIfNeeded(stageId);
         assertEquals(8, entrants, "擂台赛由 16 强晋级 8 人");
 
-        lifecycleService.startStage(stageId);
+        stageService.startStage(stageId);
         assertEquals(1, matchesOf(stageId).size(), "擂台赛开赛应自动创建第一场对决");
         assertEquals(StageConstants.MATCH_GAMING, matchesOf(stageId).get(0).getStatus(),
             "擂台赛场次创建即为进行中");
@@ -294,7 +294,7 @@ class TemplateFullLifecycleE2ETest {
                 .findFirst()
                 .orElse(null);
             if (gaming == null) {
-                lifecycleService.startNextArenaMatch(stageId);
+                arenaStageService.startNextArenaMatch(stageId);
                 gaming = matchesOf(stageId).stream()
                     .filter(m -> StageConstants.MATCH_GAMING.equals(m.getStatus()))
                     .findFirst()
@@ -303,11 +303,11 @@ class TemplateFullLifecycleE2ETest {
             List<TMatchParticipant> parts = realParticipants(gaming.getId());
             assertEquals(2, parts.size(), "擂台赛每场都是 2 人对决");
             finishMatch(gaming.getId(), parts.get(1).getCompetitorId());
-            assertEquals(entrants, lifecycleService.getArenaOverview(stageId).getQueue().size(),
+            assertEquals(entrants, arenaStageService.getArenaOverview(stageId).getQueue().size(),
                 "每场之后队列都不应丢人");
         }
 
-        lifecycleService.completeStage(stageId);
+        stageService.completeStage(stageId);
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stageId).getStatus(),
             "擂台赛应正常结束");
         assertEquals(1, countOutcome(stageId, OutcomeStatusEnum.ADVANCE.getCode()),
@@ -338,7 +338,7 @@ class TemplateFullLifecycleE2ETest {
     /** 本段名单尚未装配时按来源组装配,返回本段实际参赛方数量。 */
     private int applyRosterIfNeeded(Long stageId) {
         if (!Long.valueOf(1L).equals(stageMapper.selectById(stageId).getRosterApplied())) {
-            rosterService.applyRoster(stageId, null);
+            rosterConfirmationService.applyRoster(stageId);
         }
         int entrants = competitorCount(stageId);
         assertTrue(entrants > 0, "本段应有上一段晋级来的参赛方");

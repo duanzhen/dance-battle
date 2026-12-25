@@ -22,9 +22,9 @@ import com.dance.street.game.domain.vo.MatchResultVo;
 import com.dance.street.game.domain.bo.TMatchBo;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.StartMatchBo;
+import com.dance.street.game.match.MatchExecutionService;
 import com.dance.street.game.service.ITMatchService;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
+import com.dance.street.game.service.impl.MatchCurrentCompetitorStore;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 
 /**
@@ -40,8 +40,8 @@ import org.dromara.common.mybatis.core.page.TableDataInfo;
 public class TMatchController extends BaseController {
 
     private final ITMatchService tMatchService;
-    private final ITMatchResultService tMatchResultService;
-    private final ITStageLifecycleService tStageLifecycleService;
+    private final MatchExecutionService tMatchResultService;
+    private final MatchCurrentCompetitorStore currentCompetitorStore;
 
     /**
      * 查询比赛场次列表
@@ -161,7 +161,7 @@ public class TMatchController extends BaseController {
     @SaCheckPermission("game:match:list")
     @GetMapping("/{id}/current-competitor")
     public R<Long> currentCompetitor(@NotNull(message = "场次ID不能为空") @PathVariable Long id) {
-        return R.ok(tStageLifecycleService.getMatchCurrentCompetitor(id));
+        return R.ok(currentCompetitorStore.getMatchCurrentCompetitor(id));
     }
 
     /**

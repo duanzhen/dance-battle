@@ -16,10 +16,10 @@ import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.bo.TStageRosterOrderBo;
 import com.dance.street.game.domain.vo.RosterCandidatesVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.StageFlowSupport;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchRefereeMapper;
@@ -27,10 +27,9 @@ import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -88,10 +87,15 @@ class RevivalFormatE2ETest {
     @Autowired private TMatchParticipantMapper participantMapper;
     @Autowired private TMatchRefereeMapper matchRefereeMapper;
     @Autowired private TRefereeMapper refereeMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageRosterService rosterService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
+    @Autowired private StageService stageService;
+    @Autowired private AuditionStage auditionCircleService;
+    @Autowired private StageCheckInService perCompetitorCheckInService;
+    @Autowired private StageRosterService rosterGroupService;
+    @Autowired private StageRosterService rosterGroupStore;
+    @Autowired private StageRosterService rosterEntryStore;
+    @Autowired private StageRosterService rosterOverrideService;
+    @Autowired private StageRosterService rosterConfirmationService;
+    @Autowired private MatchExecutionService matchResultService;
 
     @Test
     void twoCircleAuditionWithRevivalToChampion() {
@@ -121,22 +125,22 @@ class RevivalFormatE2ETest {
 
         // 名单配置(收敛模型):
         // 复活赛名单 = 海选每圈第 9-24 名(2 组) → 替换掉默认"海选晋级"
-        Long revivalRosterId = rosterService.listByTarget(revival.getId()).get(0).getId();
+        Long revivalRosterId = rosterGroupService.listByTarget(revival.getId()).get(0).getId();
         addCircleRankGroups(revival.getId(), audition.getId(), "ANY", 9, 24); // 海选出口只按圈内名次取人(结果不限)
         removeAuditionDefaultExits(revivalRosterId, audition.getId()); // 去掉海选按圈默认出口
 
         // 32 强名单 = 海选每圈前 8(跨级直入,2 组) + 默认复活晋级组
-        Long round32RosterId = rosterService.listByTarget(round32.getId()).get(0).getId();
+        Long round32RosterId = rosterGroupService.listByTarget(round32.getId()).get(0).getId();
         addCircleRankGroups(round32.getId(), audition.getId(), "ADVANCE", 1, 8);
 
         // 海选:先预建两圈,再按号码取模落圈(64 人 → 每圈 32)
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         List<TMatch> preCircles = auditionCircleMatches(audition.getId());
         assertEquals(2, preCircles.size(), "应按配置预建 2 个空圈");
         for (int i = 1; i <= 64; i++) {
             checkInByNumber(tid, audition.getId(), preCircles, "选手" + i, i, i);
         }
-        lifecycleService.startStage(audition.getId());
+        stageService.startStage(audition.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(audition.getId()).getStatus());
 
         // 两圈各自打分(每圈两名裁判各打一轮,分数按上场顺序递减,确保圈内名次确定)
@@ -153,13 +157,13 @@ class RevivalFormatE2ETest {
         scoreAuditionCircle(circleMatches.get(0), List.of(j1.getId(), j2.getId()));
         scoreAuditionCircle(circleMatches.get(1), List.of(j3.getId(), j4.getId()));
 
-        lifecycleService.completeStage(audition.getId());
+        stageService.completeStage(audition.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(audition.getId()).getStatus());
         assertEquals(16, countOutcome(audition.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
         assertEquals(48, countOutcome(audition.getId(), OutcomeStatusEnum.ELIMINATED.getCode()));
 
         // 出口候选校验:复活两组各 16 人;32 强两组直入各 8 人
-        RosterCandidatesVo revivalCandidates = rosterService.candidates(revivalRosterId);
+        RosterCandidatesVo revivalCandidates = rosterGroupService.candidates(revivalRosterId);
         assertEquals(2, revivalCandidates.getGroups().size());
         assertEquals(16, revivalCandidates.getGroups().get(0).getCompetitors().size());
         assertEquals(16, revivalCandidates.getGroups().get(1).getCompetitors().size());
@@ -167,13 +171,13 @@ class RevivalFormatE2ETest {
         // 复活赛是海选两圈各一条出口(两条入边)→ 全进待落座区,导播拖到座位上后才能确认名单
         placeAllHolding(revival.getId());
         // 复活:装配 32 名落选者 → 单轮淘汰取 16 胜者
-        assertEquals(32, rosterService.applyRoster(revival.getId(), null));
+        assertEquals(32, rosterConfirmationService.applyRoster(revival.getId()));
         assertEquals(32, competitorCount(revival.getId()));
         runSingleRoundKnockout(revival.getId());
         assertEquals(16, countOutcome(revival.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
 
         // 32 强名单:16 复活晋级 + 16 海选直入(每圈 8)
-        RosterCandidatesVo round32Candidates = rosterService.candidates(round32RosterId);
+        RosterCandidatesVo round32Candidates = rosterGroupService.candidates(round32RosterId);
         long directCandidateCount = round32Candidates.getGroups().stream()
             .filter(g -> audition.getId().equals(g.getSourceStageId()))
             .mapToLong(g -> g.getCompetitors().size())
@@ -182,7 +186,7 @@ class RevivalFormatE2ETest {
         assertEquals(16, directCandidateCount);
         // 32 强是多入口汇合(海选直入 + 复活赛):人先进待落位区,要先落位才能确认名单
         placeAllHolding(round32.getId());
-        assertEquals(32, rosterService.applyRoster(round32.getId(), null));
+        assertEquals(32, rosterConfirmationService.applyRoster(round32.getId()));
         assertEquals(32, competitorCount(round32.getId()));
         long directEntered = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, round32.getId()))
@@ -228,7 +232,7 @@ class RevivalFormatE2ETest {
         TStageVo revival = createStage(tid, "复活赛", "KNOCKOUT", 32L, 16L, audition.getId(), knockoutRule(32L, 16L));
 
         // 复活赛名单 = 海选第 9~24 名(单圈:不限圈 + 圈内名次段)
-        Long revivalRosterId = rosterService.listByTarget(revival.getId()).get(0).getId();
+        Long revivalRosterId = rosterGroupService.listByTarget(revival.getId()).get(0).getId();
         TStageRosterBo bo = new TStageRosterBo();
         bo.setSourceStageId(audition.getId());
         TStageRosterGroupBo group = new TStageRosterGroupBo();
@@ -240,24 +244,24 @@ class RevivalFormatE2ETest {
         group.setFillMode(RosterConstants.FILL_AUTO);
         group.setQuota(0);
         bo.setGroups(List.of(group));
-        rosterService.addGroups(revival.getId(), bo);
+        rosterGroupService.addGroups(revival.getId(), bo);
         removeAuditionDefaultExits(revivalRosterId, audition.getId()); // 去掉海选按圈默认出口
 
         // 海选:先按配置预建唯一圈,再逐个签到落圈(单圈同样是显式配置的一个圈)
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         List<TMatch> preCircles = auditionCircleMatches(audition.getId());
         assertEquals(1, preCircles.size(), "单圈海选应按配置预建 1 个圈");
         for (int i = 1; i <= 26; i++) {
             checkInByNumber(tid, audition.getId(), preCircles, "选手" + i, i, i);
         }
-        lifecycleService.startStage(audition.getId());
+        stageService.startStage(audition.getId());
         List<TMatch> circles = auditionCircleMatches(audition.getId());
         assertEquals(1, circles.size());
         // 第 24、25 名同分:恰好横跨名次段 9~24 的末端边界
         scoreAuditionCircleWithTie(circles.get(0), judge.getId(), 24);
 
         // 首次结算:晋级线(第 8 名)无并列 → 直接结算,不因名次段并列开赛
-        lifecycleService.completeStage(audition.getId());
+        stageService.completeStage(audition.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(audition.getId()).getStatus());
         List<TMatch> tiebreaks = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
             .eq(TMatch::getStageId, audition.getId())
@@ -270,7 +274,7 @@ class RevivalFormatE2ETest {
         // 非晋级线的同分按号码牌定先后:第 24、25 名各自唯一(号码小的在前)
         assertEquals(1, ranked.stream().filter(p -> Long.valueOf(24L).equals(p.getRankInMatch())).count());
         assertEquals(1, ranked.stream().filter(p -> Long.valueOf(25L).equals(p.getRankInMatch())).count());
-        assertEquals(16, rosterService.candidates(revivalRosterId).getGroups().stream()
+        assertEquals(16, rosterGroupService.candidates(revivalRosterId).getGroups().stream()
             .filter(g -> audition.getId().equals(g.getSourceStageId()))
             .mapToLong(g -> g.getCompetitors().size()).sum());
     }
@@ -341,13 +345,13 @@ class RevivalFormatE2ETest {
         TStageVo round32 = createStage(tid, "32强", "KNOCKOUT", 32L, 16L, audition.getId(), knockoutRule(32L, 16L));
 
         // 海选:先预建两圈,再按号码取模落圈(32 人 → 每圈 16)
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         List<TMatch> preCircles = auditionCircleMatches(audition.getId());
         assertEquals(2, preCircles.size(), "应按配置预建 2 个空圈");
         for (int i = 1; i <= 32; i++) {
             checkInByNumber(tid, audition.getId(), preCircles, "选手" + i, i, i);
         }
-        lifecycleService.startStage(audition.getId());
+        stageService.startStage(audition.getId());
         List<TMatch> circles = auditionCircleMatches(audition.getId());
         assertEquals(2, circles.size());
         assertEquals("ZONE-1", circles.get(0).getDisplayZone());
@@ -357,7 +361,7 @@ class RevivalFormatE2ETest {
         scoreAuditionCircleWithTie(circles.get(0), zone1Judge.getId(), 8);
         scoreMatchByOrder(circles.get(1), zone2Judge.getId(), i -> BigDecimal.valueOf(100 - i));
 
-        lifecycleService.completeStage(audition.getId());
+        stageService.completeStage(audition.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(audition.getId()).getStatus());
         List<TMatch> tiebreaks = tiebreakerMatches(audition.getId());
         assertEquals(1, tiebreaks.size());
@@ -372,7 +376,7 @@ class RevivalFormatE2ETest {
         scoreMatchByOrder(tiebreaks.get(0), zone1Judge.getId(), i -> BigDecimal.valueOf(80));
         assertEquals(StageConstants.MATCH_GAMING, matchMapper.selectById(tiebreaks.get(0).getId()).getStatus(),
             "加赛判完最后一人不得自动结算");
-        assertTrue(lifecycleService.completeStage(audition.getId()).getTiebreaker(),
+        assertTrue(stageService.completeStage(audition.getId()).getTiebreaker(),
             "二海再次同分:点完成赛段应生成三海并标记需要加赛");
         List<TMatch> chain = tiebreakerMatches(audition.getId());
         assertEquals(2, chain.size());
@@ -382,7 +386,7 @@ class RevivalFormatE2ETest {
 
         // 三海分出胜负 → 赛段可结算:圈1 恰好 8 人晋级,全场 16 人
         scoreMatchByOrder(chain.get(1), zone1Judge.getId(), i -> BigDecimal.valueOf(90 - i));
-        lifecycleService.completeStage(audition.getId());
+        stageService.completeStage(audition.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(audition.getId()).getStatus());
         assertEquals(16, countOutcome(audition.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
         assertEquals(0, countOutcome(audition.getId(), OutcomeStatusEnum.PENDING.getCode()));
@@ -390,8 +394,8 @@ class RevivalFormatE2ETest {
         assertEquals(2, circleOnlyMatches(audition.getId()).size());
 
         // 下游名单按晋级取人:16 人(每圈 8)
-        Long round32RosterId = rosterService.listByTarget(round32.getId()).get(0).getId();
-        assertEquals(16, rosterService.candidates(round32RosterId).getGroups().stream()
+        Long round32RosterId = rosterGroupService.listByTarget(round32.getId()).get(0).getId();
+        assertEquals(16, rosterGroupService.candidates(round32RosterId).getGroups().stream()
             .filter(g -> audition.getId().equals(g.getSourceStageId()))
             .mapToLong(g -> g.getCompetitors().size()).sum());
     }
@@ -415,19 +419,19 @@ class RevivalFormatE2ETest {
         TStageVo audition = createStage(tid, "海选", "AUDITION", 0L, 3L, null,
             "{\"mode\":\"AUDITION\",\"circles\":1,\"advanceCount\":3,\"maxScore\":100,"
                 + "\"circleAdvanceCounts\":[3],\"circleRefereeIds\":[[" + judge.getId() + "]]}");
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         List<TMatch> circles = auditionCircleMatches(audition.getId());
         assertEquals(1, circles.size());
         for (int i = 1; i <= 6; i++) {
             checkInByNumber(tid, audition.getId(), circles, "选手" + i, i, i);
         }
-        lifecycleService.startStage(audition.getId());
+        stageService.startStage(audition.getId());
 
         // 圈内:A=10、B/C/D=8 并列横跨晋级线、E/F=1 → A 晋级,三人进二海
         BigDecimal[] circleScores = {new BigDecimal("10"), new BigDecimal("8"), new BigDecimal("8"),
             new BigDecimal("8"), new BigDecimal("1"), new BigDecimal("1")};
         scoreMatchByOrder(circles.get(0), judge.getId(), i -> circleScores[i]);
-        lifecycleService.completeStage(audition.getId());
+        stageService.completeStage(audition.getId());
         List<TMatch> tiebreaks = tiebreakerMatches(audition.getId());
         assertEquals(1, tiebreaks.size(), "晋级线并列应开二海");
         assertEquals(1, countOutcome(audition.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
@@ -436,14 +440,14 @@ class RevivalFormatE2ETest {
         // 二海:B 第一直接晋级,C/D 再次并列 → 三海
         BigDecimal[] tiebreakScores = {new BigDecimal("8"), new BigDecimal("7"), new BigDecimal("7")};
         scoreMatchByOrder(tiebreaks.get(0), judge.getId(), i -> tiebreakScores[i]);
-        assertTrue(lifecycleService.completeStage(audition.getId()).getTiebreaker(),
+        assertTrue(stageService.completeStage(audition.getId()).getTiebreaker(),
             "二海再次并列:点完成赛段应开三海");
         List<TMatch> chain = tiebreakerMatches(audition.getId());
         assertEquals(2, chain.size(), "二海再次并列应开三海");
 
         // 三海分出胜负:本圈第 3 个名额应落在三海胜者身上
         scoreMatchByOrder(chain.get(1), judge.getId(), i -> BigDecimal.valueOf(9 - i));
-        lifecycleService.completeStage(audition.getId());
+        stageService.completeStage(audition.getId());
 
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(audition.getId()).getStatus());
         assertEquals(3, countOutcome(audition.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
@@ -470,7 +474,7 @@ class RevivalFormatE2ETest {
         TStageVo audition = createStage(tid, "海选", "AUDITION", 0L, 4L, null,
             "{\"mode\":\"AUDITION\",\"circles\":1,\"advanceCount\":4,\"maxScore\":100,"
                 + "\"circleAdvanceCounts\":[2],\"circleRefereeIds\":[[\"" + zone1Judge.getId() + "\"]]}");
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         assertEquals(List.of("ZONE-1"), circleZonesOf(audition.getId()),
             "单圈就是第 1 圈,ZONE-1");
 
@@ -481,7 +485,7 @@ class RevivalFormatE2ETest {
             + "\"circleAdvanceCounts\":[2,2],\"circleRefereeIds\":[[\"" + zone1Judge.getId() + "\"],[\""
             + zone2Judge.getId() + "\"]]}");
         stageService.updateConfig(cfg);
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
 
         assertEquals(List.of("ZONE-1", "ZONE-2"), circleZonesOf(audition.getId()),
             "加圈后应恰好是两个圈,不能出现幻影圈");
@@ -496,10 +500,10 @@ class RevivalFormatE2ETest {
         for (int i = 1; i <= 8; i++) {
             checkInByNumber(tid, audition.getId(), circles, "选手" + i, i, i);
         }
-        lifecycleService.startStage(audition.getId());
+        stageService.startStage(audition.getId());
         scoreMatchByOrder(circles.get(0), zone1Judge.getId(), i -> BigDecimal.valueOf(100 - i));
         scoreMatchByOrder(circles.get(1), zone2Judge.getId(), i -> BigDecimal.valueOf(100 - i));
-        lifecycleService.completeStage(audition.getId());
+        stageService.completeStage(audition.getId());
 
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(audition.getId()).getStatus());
         assertEquals(4, countOutcome(audition.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
@@ -618,7 +622,7 @@ class RevivalFormatE2ETest {
         bo.setResultFilter(resultFilter);
         bo.setFillMode(RosterConstants.FILL_AUTO);
         bo.setGroups(List.of(g1, g2));
-        rosterService.addGroups(targetStageId, bo);
+        rosterGroupService.addGroups(targetStageId, bo);
     }
 
     private void insertPending(Long tid, Long stageId, String name, String number, int seed) {
@@ -649,7 +653,7 @@ class RevivalFormatE2ETest {
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
         int idx = Math.floorMod(number - 1, circles.size());
-        lifecycleService.appendStageCompetitor(stageId, c.getId(), circles.get(idx).getId());
+        perCompetitorCheckInService.appendStageCompetitor(stageId, c.getId(), circles.get(idx).getId());
     }
 
     private List<TMatch> auditionCircleMatches(Long stageId) {
@@ -700,7 +704,7 @@ class RevivalFormatE2ETest {
 
     /** 单轮淘汰赛:启动全部场次 → 依序判定(每场前位胜) → 完成赛段 */
     private void runSingleRoundKnockout(Long stageId) {
-        lifecycleService.startStage(stageId);
+        stageService.startStage(stageId);
         List<TMatch> matches = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
             .eq(TMatch::getStageId, stageId)
             .orderByAsc(TMatch::getDisplayRow)
@@ -709,13 +713,13 @@ class RevivalFormatE2ETest {
         for (TMatch m : matches) {
             finishSingleMatch(m.getId());
         }
-        lifecycleService.completeStage(stageId);
+        stageService.completeStage(stageId);
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stageId).getStatus());
     }
 
     /** 上一赛段结算后:名单装配(CONFIRMED) → 单轮淘汰 → 完成 */
     private void applyAndRunKnockout(Long stageId) {
-        rosterService.applyRoster(stageId, null);
+        rosterConfirmationService.applyRoster(stageId);
         runSingleRoundKnockout(stageId);
     }
 
@@ -750,17 +754,17 @@ class RevivalFormatE2ETest {
 
     /** 去掉海选来源的"按圈默认出口"(rankStart=1 的那几条固定边) */
     private void removeAuditionDefaultExits(Long targetStageId, Long sourceStageId) {
-        for (TStageRosterGroupBo g : rosterService.groupsOfStage(targetStageId)) {
+        for (TStageRosterGroupBo g : rosterGroupStore.groupsOfStage(targetStageId)) {
             if (sourceStageId.equals(g.getSourceStageId())
                 && Integer.valueOf(1).equals(g.getRankStart())) {
-                rosterService.removeGroup(targetStageId, g.getId());
+                rosterGroupService.removeGroup(targetStageId, g.getId());
             }
         }
     }
 
     /** 模拟导播在中间态把"待落位"的人拖到座位上(多入口汇合必须先落位才能确认名单) */
     private void placeAllHolding(Long targetStageId) {
-        List<TStageRosterEntry> rows = rosterService.entriesOf(targetStageId);
+        List<TStageRosterEntry> rows = rosterEntryStore.entriesOf(targetStageId);
         Set<Long> used = new HashSet<>();
         for (TStageRosterEntry row : rows) {
             if (row.getSlot() != null) {
@@ -783,7 +787,7 @@ class RevivalFormatE2ETest {
             used.add(next);
         }
         if (!items.isEmpty()) {
-            rosterService.reorderRoster(targetStageId, items);
+            rosterOverrideService.reorderRoster(targetStageId, items);
         }
     }
 }

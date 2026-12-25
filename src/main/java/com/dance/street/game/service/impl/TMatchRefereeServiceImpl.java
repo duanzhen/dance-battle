@@ -5,7 +5,7 @@ import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchReferee;
 import com.dance.street.game.domain.TReferee;
 import com.dance.street.game.domain.TStage;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.domain.bo.MatchRefereeBo;
 import com.dance.street.game.domain.vo.MatchRefereeVo;
 import com.dance.street.game.mapper.TMatchMapper;

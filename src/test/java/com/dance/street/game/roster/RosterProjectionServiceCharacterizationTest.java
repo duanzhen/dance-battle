@@ -4,15 +4,15 @@ import com.dance.street.game.domain.TCompetitor;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.impl.roster.RosterProjectionService;
-import com.dance.street.game.service.impl.roster.RosterProjectionService.AssembledRow;
-import com.dance.street.game.service.impl.roster.RosterProjectionService.Projection;
+import com.dance.street.game.roster.RosterProjector;
+import com.dance.street.game.roster.RosterProjector.AssembledRow;
+import com.dance.street.game.roster.RosterProjector.Projection;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 表征测试:钉住 {@link RosterProjectionService#project} 与 {@link RosterProjectionService#assembleRows}
+ * 表征测试:钉住 {@link RosterProjector#project} 与 {@link RosterProjector#assembleRows}
  * 的现有输出,重构「切片/出口落座」的调用关系时必须保持原样通过(测试本身不随重构改动)。
  *
  * <p>钉住的口径:单入边按来源 mode 压紧(海选/排名)或原样复制(淘汰,含空洞与超容量→待落座);
@@ -59,7 +59,7 @@ class RosterProjectionServiceCharacterizationTest {
         }
     }
 
-    @Autowired private RosterProjectionService projectionService;
+    @Autowired private RosterProjector projectionService;
     @Autowired private TTournamentMapper tournamentMapper;
     @Autowired private TStageMapper stageMapper;
     @Autowired private TCompetitorMapper competitorMapper;

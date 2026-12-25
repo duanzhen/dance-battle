@@ -9,13 +9,13 @@ import com.dance.street.game.domain.vo.TCompetitorVo;
 import com.dance.street.game.domain.vo.TMatchVo;
 import com.dance.street.game.domain.vo.TStageRosterVo;
 import com.dance.street.game.domain.vo.TStageVo;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITCompetitorService;
 import com.dance.street.game.service.ITMatchRefereeService;
 import com.dance.street.game.service.ITMatchService;
 import com.dance.street.game.service.ITRefereeStageService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
 import com.dance.street.game.service.ITTournamentService;
+import com.dance.street.game.stage.StageService;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures;
 import io.modelcontextprotocol.spec.McpError;
@@ -54,16 +54,16 @@ public class McpBusinessResources {
         Pattern.compile("^dance://stages/(\\d+)/overview$");
 
     private final ITTournamentService tournamentService;
-    private final ITStageService stageService;
-    private final ITStageRosterService rosterService;
+    private final StageService stageService;
+    private final StageRosterService rosterService;
     private final ITMatchService matchService;
     private final ITCompetitorService competitorService;
     private final ITRefereeStageService refereeStageService;
     private final ITMatchRefereeService matchRefereeService;
 
     public McpBusinessResources(ITTournamentService tournamentService,
-                                ITStageService stageService,
-                                ITStageRosterService rosterService,
+                                StageService stageService,
+                                StageRosterService rosterService,
                                 ITMatchService matchService,
                                 ITCompetitorService competitorService,
                                 ITRefereeStageService refereeStageService,

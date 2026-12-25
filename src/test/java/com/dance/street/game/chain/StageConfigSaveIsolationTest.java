@@ -7,12 +7,12 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageConfigBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.impl.StageChain;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.StageChain;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -74,9 +74,11 @@ class StageConfigSaveIsolationTest {
     @Autowired
     private TStageMapper stageMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageRosterService rosterService;
+    private StageRosterService rosterGroupService;
+    @Autowired
+    private StageRosterService rosterGroupStore;
     @Autowired
     private StageChain stageChain;
 
@@ -144,29 +146,7 @@ class StageConfigSaveIsolationTest {
     }
 
     @Test
-    void configUpdateCannotCarryChainPointers() {
-        Long tid = newTournament("过期指针赛事");
-        TStageVo a = newStage(tid, "海选", "AUDITION", null);
-        TStageVo b = newStage(tid, "32强", "KNOCKOUT", a.getId());
-        TStageVo c = newStage(tid, "16强", "KNOCKOUT", b.getId());
-
-        // 配置更新入口的 BO 里没有前后指针字段:客户端手里那份副本再过期也表达不出来
-        TStageBo stale = new TStageBo();
-        stale.setId(b.getId());
-        stale.setTournamentId(tid);
-        stale.setName("32强(改)");
-        stageService.updateByBo(stale);
-
-        assertEquals("32强(改)", reload(b.getId()).getName(), "配置字段仍应写入");
-        assertEquals(b.getId(), reload(a.getId()).getNextStageId(), "上游 next 不应被动过");
-        assertEquals(c.getId(), reload(b.getId()).getNextStageId(), "本赛段 next 不应被动过");
-        assertEquals(a.getId(), stageService.queryById(b.getId()).getPrevStageId(),
-            "过期指针不得写回:改链只走意图接口");
-        assertEquals(b.getId(), stageService.queryById(c.getId()).getPrevStageId(), "下游前驱不应被动过");
-    }
-
-    @Test
-    void insertAndMoveFollowIntent() {
+    void insertIntoChainFollowsAfterStageIntent() {
         Long tid = newTournament("链意图赛事");
         TStageVo a = newStage(tid, "海选", "AUDITION", null);
         TStageVo b = newStage(tid, "16强", "KNOCKOUT", a.getId());
@@ -180,17 +160,9 @@ class StageConfigSaveIsolationTest {
         assertEquals(z.getId(), reload(a.getId()).getNextStageId(), "A 的后继应为 Z");
         assertEquals(a.getId(), stageChain.prevOf(reload(z.getId())).getId(), "链推导前驱应为 A");
 
-        // 移动:B 移到链头 → B→A→Z
-        stageService.moveStageAfter(b.getId(), null);
-        assertEquals(List.of(b.getId(), a.getId(), z.getId()), chainIds(tid), "B 应被移到链头");
-        assertNull(stageService.queryById(b.getId()).getPrevStageId(), "链头的前驱应为空");
-        assertEquals(b.getId(), stageService.queryById(a.getId()).getPrevStageId(), "A 的前驱应变成 B");
-        assertEquals(a.getId(), stageService.queryById(z.getId()).getPrevStageId(), "Z 的前驱应仍是 A");
-        assertEquals(z.getId(), reload(a.getId()).getNextStageId(), "A 的后继应仍是 Z");
-
-        // 移到自己后面:直接拒绝,不产生半条链
-        assertThrows(ServiceException.class, () -> stageService.moveStageAfter(a.getId(), a.getId()));
-        assertEquals(List.of(b.getId(), a.getId(), z.getId()), chainIds(tid), "失败的移动不应改变链");
+        // 不存在的前驱直接拒绝
+        assertThrows(ServiceException.class, () -> newStage(tid, "非法前驱", "KNOCKOUT", 999999999L));
+        assertEquals(List.of(a.getId(), z.getId(), b.getId()), chainIds(tid), "失败的插入不应改变链");
     }
 
     @Test
@@ -201,8 +173,8 @@ class StageConfigSaveIsolationTest {
         TStageVo b = newStage(tid, "16强", "KNOCKOUT", z.getId());
 
         // z 的来源是海选(按圈固定边):按新规则先移除它,才能删除下游赛段
-        for (TStageRosterGroupBo g : rosterService.groupsOfStage(z.getId())) {
-            rosterService.removeGroup(z.getId(), g.getId());
+        for (TStageRosterGroupBo g : rosterGroupStore.groupsOfStage(z.getId())) {
+            rosterGroupService.removeGroup(z.getId(), g.getId());
         }
         stageService.deleteWithValidByIds(List.of(z.getId()), true);
 

@@ -5,12 +5,12 @@ import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 import org.junit.jupiter.api.BeforeAll;
@@ -60,7 +60,7 @@ class StageListEnrichmentTest {
     @Autowired private TTournamentMapper tournamentMapper;
     @Autowired private TStageMapper stageMapper;
     @Autowired private TCompetitorMapper competitorMapper;
-    @Autowired private ITStageService stageService;
+    @Autowired private StageService stageService;
 
     @Test
     void managementStageListCarriesDependencyFlags() {

@@ -14,8 +14,8 @@ import com.dance.street.game.domain.bo.ScoreEntryBo;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -25,11 +25,10 @@ import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TRoundScoreMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
-import com.dance.street.game.service.impl.settle.AuditionAdvanceInfoSupport;
-import com.dance.street.game.service.impl.settle.SettlementSupport;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -98,28 +97,30 @@ class TiebreakerMatchTypeTest {
     @Autowired
     private TMatchRefereeMapper matchRefereeMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private AuditionStage auditionCircleService;
     @Autowired
-    private ITMatchResultService matchResultService;
+    private StageCheckInService perCompetitorCheckInService;
     @Autowired
-    private SettlementSupport settlementSupport;
+    private AuditionStage auditionMatchScorer;
     @Autowired
-    private AuditionAdvanceInfoSupport auditionAdvanceInfoSupport;
+    private MatchExecutionService matchResultService;
+    @Autowired
+    private AuditionStage auditionAdvanceInfoSupport;
 
     @Test
     void tiebreakerIsMarkedExplicitlyByMatchType() {
         Long tid = newTournament("加赛类型");
         TStageVo stage = newAuditionStage(tid, "海选", 2);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         Long refereeId = insertReferee(tid, "裁判A");
         Long circleId = circlesOf(stage.getId()).get(0).getId();
         bindRefereeToCircle(circleId, refereeId, tid);
         for (int i = 1; i <= 4; i++) {
             putPlayerInCircle(tid, stage, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         // 4 人取 2 人,前三名同分 → 晋级线被同分横跨,结算时创建二海(3 人争 2 个名额)
         List<TMatchParticipant> parts = participantsOf(circleId);
@@ -127,7 +128,7 @@ class TiebreakerMatchTypeTest {
         score(circleId, parts.get(1).getCompetitorId(), new BigDecimal("9"));
         score(circleId, parts.get(2).getCompetitorId(), new BigDecimal("9"));
         score(circleId, parts.get(3).getCompetitorId(), new BigDecimal("4"));
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
 
         List<TMatch> tiebreakers = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
             .eq(TMatch::getStageId, stage.getId())
@@ -135,10 +136,10 @@ class TiebreakerMatchTypeTest {
         assertEquals(1, tiebreakers.size(), "晋级线同分应创建 1 场二海,并显式标记 match_type");
         TMatch tb = tiebreakers.get(0);
         assertEquals(circleId, tb.getParentMatchId(), "加赛应记录来源场次");
-        assertTrue(settlementSupport.isTiebreaker(tb), "显式类型应被判定为加赛");
+        assertTrue(AuditionStage.isTiebreaker(tb), "显式类型应被判定为加赛");
 
         // 普通场次不会被误判为加赛
-        assertFalse(settlementSupport.isTiebreaker(circlesOf(stage.getId()).get(0)),
+        assertFalse(AuditionStage.isTiebreaker(circlesOf(stage.getId()).get(0)),
             "正式圈不是加赛");
 
         // 备注文本不再是判据:正式圈的 remark 即使写成加赛格式,也不按加赛处理
@@ -146,7 +147,7 @@ class TiebreakerMatchTypeTest {
         matchMapper.update(null, Wrappers.<TMatch>lambdaUpdate()
             .eq(TMatch::getId, circle.getId())
             .set(TMatch::getRemark, "同分加赛,晋级名额,3人"));
-        assertFalse(settlementSupport.isTiebreaker(matchMapper.selectById(circle.getId())),
+        assertFalse(AuditionStage.isTiebreaker(matchMapper.selectById(circle.getId())),
             "加赛判定只看 match_type,不看备注文本");
     }
 
@@ -160,14 +161,14 @@ class TiebreakerMatchTypeTest {
     void advanceCountMatchesSettlementSemantics() {
         Long tid = newTournament("晋级人数展示");
         TStageVo stage = newAuditionStage(tid, "海选", 3);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         Long refereeId = insertReferee(tid, "裁判A");
         TMatch circle = circlesOf(stage.getId()).get(0);
         bindRefereeToCircle(circle.getId(), refereeId, tid);
         for (int i = 1; i <= 5; i++) {
             putPlayerInCircle(tid, stage, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         TStage fresh = stageMapper.selectById(stage.getId());
         assertEquals(3, auditionAdvanceInfoSupport.stageAdvanceCount(fresh), "赛段共晋级 3 人");
@@ -181,7 +182,7 @@ class TiebreakerMatchTypeTest {
         for (int i = 2; i < 5; i++) {
             score(circle.getId(), parts.get(i).getCompetitorId(), new BigDecimal("7"));
         }
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
 
         List<TMatch> tiebreakers = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
             .eq(TMatch::getStageId, stage.getId())
@@ -208,14 +209,14 @@ class TiebreakerMatchTypeTest {
     void tiebreakerHasOneRoundPerTiedCompetitor() {
         Long tid = newTournament("加赛轮次");
         TStageVo stage = newAuditionStage(tid, "海选", 2);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         Long refereeId = insertReferee(tid, "裁判A");
         Long circleId = circlesOf(stage.getId()).get(0).getId();
         bindRefereeToCircle(circleId, refereeId, tid);
         for (int i = 1; i <= 4; i++) {
             putPlayerInCircle(tid, stage, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         // 4 人取 2 人,前三名同分 → 晋级线被同分横跨,结算创建 3 人的二海
         List<TMatchParticipant> parts = participantsOf(circleId);
@@ -223,7 +224,7 @@ class TiebreakerMatchTypeTest {
         score(circleId, parts.get(1).getCompetitorId(), new BigDecimal("9"));
         score(circleId, parts.get(2).getCompetitorId(), new BigDecimal("9"));
         score(circleId, parts.get(3).getCompetitorId(), new BigDecimal("4"));
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
 
         TMatch tb = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
                 .eq(TMatch::getStageId, stage.getId())
@@ -259,14 +260,14 @@ class TiebreakerMatchTypeTest {
     void settlementRecomputesTotalsPerMatchAcrossTiebreakers() {
         Long tid = newTournament("加赛重算总分");
         TStageVo stage = newAuditionStage(tid, "海选", 2);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         Long refereeId = insertReferee(tid, "裁判A");
         Long circleId = circlesOf(stage.getId()).get(0).getId();
         bindRefereeToCircle(circleId, refereeId, tid);
         for (int i = 1; i <= 4; i++) {
             putPlayerInCircle(tid, stage, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         List<TMatchParticipant> parts = participantsOf(circleId);
         Long a = parts.get(0).getCompetitorId();
@@ -277,7 +278,7 @@ class TiebreakerMatchTypeTest {
         score(circleId, b, new BigDecimal("9"));
         score(circleId, c, new BigDecimal("9"));
         score(circleId, d, new BigDecimal("4"));
-        assertTrue(lifecycleService.completeStage(stage.getId()).getTiebreaker(), "前三名同分应产生二海");
+        assertTrue(stageService.completeStage(stage.getId()).getTiebreaker(), "前三名同分应产生二海");
 
         TMatch tb = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
                 .eq(TMatch::getStageId, stage.getId())
@@ -288,7 +289,7 @@ class TiebreakerMatchTypeTest {
         score(tb.getId(), tbParts.get(0).getCompetitorId(), new BigDecimal("9.5"));
         score(tb.getId(), tbParts.get(1).getCompetitorId(), new BigDecimal("9"));
         score(tb.getId(), tbParts.get(2).getCompetitorId(), new BigDecimal("8"));
-        assertTrue(lifecycleService.completeStage(stage.getId()).getCompleted(), "加赛判完应能结束赛段");
+        assertTrue(stageService.completeStage(stage.getId()).getCompleted(), "加赛判完应能结束赛段");
 
         // 原圈行:总分 = 原圈分,不掺加赛分
         assertEquals(0, new BigDecimal("9").compareTo(scoreValueOf(circleId, a)), "原圈 A 应为 9");
@@ -315,14 +316,14 @@ class TiebreakerMatchTypeTest {
     void manualTiebreakDesignatesAdvancersByNumber() {
         Long tid = newTournament("手动加赛");
         TStageVo stage = newAuditionStage(tid, "海选", 2, "MANUAL");
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         Long refereeId = insertReferee(tid, "裁判A");
         Long circleId = circlesOf(stage.getId()).get(0).getId();
         bindRefereeToCircle(circleId, refereeId, tid);
         for (int i = 1; i <= 4; i++) {
             putPlayerInCircle(tid, stage, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         List<TMatchParticipant> parts = participantsOf(circleId);
         Long a = parts.get(0).getCompetitorId();
@@ -334,8 +335,8 @@ class TiebreakerMatchTypeTest {
         score(circleId, c, new BigDecimal("9"));
         score(circleId, d, new BigDecimal("4"));
         // 前三名同分争 2 个名额 → 生成二海(手动模式:不能直接结束,要等指定)
-        assertFalse(lifecycleService.completeStage(stage.getId()).getCompleted(), "生成二海后不能直接结束");
-        assertFalse(lifecycleService.completeStage(stage.getId()).getCompleted(), "未指定晋级人员不能结束");
+        assertFalse(stageService.completeStage(stage.getId()).getCompleted(), "生成二海后不能直接结束");
+        assertFalse(stageService.completeStage(stage.getId()).getCompleted(), "未指定晋级人员不能结束");
 
         TMatch tb = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
                 .eq(TMatch::getStageId, stage.getId())
@@ -346,8 +347,8 @@ class TiebreakerMatchTypeTest {
         List<Long> cids = tbParts.stream().map(TMatchParticipant::getCompetitorId).toList();
 
         // 指定第 1、2 号(乱序传入)晋级 2 人;服务端按号码牌升序规范
-        matchResultService.designateAuditionTiebreakAdvance(tb.getId(), List.of(cids.get(1), cids.get(0)));
-        assertTrue(lifecycleService.completeStage(stage.getId()).getCompleted(), "指定后应能结束赛段");
+        auditionMatchScorer.designateTiebreakAdvance(tb.getId(), List.of(cids.get(1), cids.get(0)));
+        assertTrue(stageService.completeStage(stage.getId()).getCompleted(), "指定后应能结束赛段");
 
         assertEquals(OutcomeStatusEnum.ADVANCE.getCode(), competitorMapper.selectById(cids.get(0)).getOutcomeStatus());
         assertEquals(OutcomeStatusEnum.ADVANCE.getCode(), competitorMapper.selectById(cids.get(1)).getOutcomeStatus());
@@ -441,7 +442,7 @@ class TiebreakerMatchTypeTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(),
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(),
             circlesOf(stage.getId()).get(0).getId());
     }
 
@@ -452,7 +453,7 @@ class TiebreakerMatchTypeTest {
                 .orderByAsc(TMatch::getDisplayRow)
                 .orderByAsc(TMatch::getId))
             .stream()
-            .filter(m -> !settlementSupport.isTiebreaker(m))
+            .filter(m -> !AuditionStage.isTiebreaker(m))
             .toList();
     }
 

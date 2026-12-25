@@ -17,7 +17,7 @@ import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchParticipant;
 import com.dance.street.game.domain.TMatchRound;
 import com.dance.street.game.domain.TStage;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TMatchRoundMapper;

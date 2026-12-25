@@ -14,18 +14,17 @@ import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.bo.TStageRosterMoveBo;
 import com.dance.street.game.domain.vo.StageCompleteVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TStageRosterEntryMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -101,10 +100,11 @@ class ParallelStagesE2ETest {
     @Autowired private TMatchParticipantMapper participantMapper;
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TStageRosterEntryMapper entryMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterConfirmationService;
+    @Autowired private MatchExecutionService matchResultService;
+    @Autowired private StageRosterService rosterGroupService;
+    @Autowired private StageRosterService rosterOverrideService;
 
     @Test
     void forkBranchesRunInParallelThenMergeTogether() throws Exception {
@@ -125,31 +125,31 @@ class ParallelStagesE2ETest {
         for (int i = 1; i <= 4; i++) {
             insertPending(tid, s.getId(), "S" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(s.getId());
+        stageService.startStage(s.getId());
         List<TMatch> sMatches = matchesOf(s.getId());
         assertEquals(2, sMatches.size(), "4 进 2 应有两场首轮");
         for (TMatch m : sMatches) {
             finishByDirector(m.getId());
         }
-        lifecycleService.completeStage(s.getId());
+        stageService.completeStage(s.getId());
         assertEquals(StageConstants.STAGE_SETTLED, statusOf(s.getId()));
         assertEquals(2, countOutcome(s.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
 
         // ---- 两条分支并行:各自确认名单后开赛 ----
-        lifecycleService.confirmStageRoster(a.getId());
-        lifecycleService.confirmStageRoster(b.getId());
+        rosterConfirmationService.applyRoster(a.getId());
+        rosterConfirmationService.applyRoster(b.getId());
         Set<Long> aComps = sourceCompetitorIdsOf(a.getId());
         Set<Long> bComps = sourceCompetitorIdsOf(b.getId());
         assertEquals(advancersOf(s.getId()), aComps, "分支A 应拿到上游的胜者");
         assertEquals(eliminatedOf(s.getId()), bComps, "分支B 应拿到上游的败者");
         assertTrue(java.util.Collections.disjoint(aComps, bComps), "两条分支的人不应重叠");
 
-        lifecycleService.startStage(a.getId());
+        stageService.startStage(a.getId());
         assertEquals(StageConstants.STAGE_GAMING, statusOf(a.getId()));
         // 关键:A 进行中不影响 B —— B 的来源是 S(已结算),不是 A
         assertEquals(StageConstants.STAGE_DRAFT, statusOf(b.getId()),
             "A 开赛不应连带改变 B 的状态");
-        lifecycleService.startStage(b.getId());
+        stageService.startStage(b.getId());
         assertEquals(StageConstants.STAGE_GAMING, statusOf(a.getId()));
         assertEquals(StageConstants.STAGE_GAMING, statusOf(b.getId()), "A、B 应能同时进行中");
 
@@ -158,8 +158,8 @@ class ParallelStagesE2ETest {
         finishByDirector(matchesOf(b.getId()).get(0).getId());
 
         // ---- 两条分支并行结算 ----
-        runConcurrently(() -> lifecycleService.completeStage(a.getId()),
-            () -> lifecycleService.completeStage(b.getId()));
+        runConcurrently(() -> stageService.completeStage(a.getId()),
+            () -> stageService.completeStage(b.getId()));
         assertEquals(StageConstants.STAGE_SETTLED, statusOf(a.getId()));
         assertEquals(StageConstants.STAGE_SETTLED, statusOf(b.getId()));
 
@@ -182,7 +182,7 @@ class ParallelStagesE2ETest {
         assertEquals(2, holding.size(), "汇合段应有且仅有 2 条待落位行");
 
         // 汇合段是人未落座的中间态,直接开赛应被守卫拦下(需先确认名单)
-        assertThrows(ServiceException.class, () -> lifecycleService.startStage(x.getId()),
+        assertThrows(ServiceException.class, () -> stageService.startStage(x.getId()),
             "待落位名单未确认时不允许直接开赛");
     }
 
@@ -203,11 +203,11 @@ class ParallelStagesE2ETest {
         for (int i = 1; i <= 4; i++) {
             insertPending(tid, settled.getId(), "S" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(settled.getId());
+        stageService.startStage(settled.getId());
         for (TMatch m : matchesOf(settled.getId())) {
             finishByDirector(m.getId());
         }
-        lifecycleService.completeStage(settled.getId());
+        stageService.completeStage(settled.getId());
         Set<Long> advancers = advancersOf(settled.getId());
         assertEquals(2, advancers.size());
 
@@ -238,7 +238,7 @@ class ParallelStagesE2ETest {
         TStageVo merge = newKnockoutStage(tid, "汇合", 4, 2, sourceB.getId());
         // 来源B 只是链上排在中间,不应该从 A 取人:清掉它的来源组,让它成为纯报名赛段
         for (TStageRosterGroupBo g : allGroups(sourceB)) {
-            rosterService.removeGroup(sourceB.getId(), g.getId());
+            rosterGroupService.removeGroup(sourceB.getId(), g.getId());
         }
         // 汇合段的默认链式衔接是 B→汇合;替换成 A→汇合 再补回 B→汇合,凑成两条入边
         setOnlySource(merge, sourceA, OutcomeStatusEnum.ADVANCE.getCode());
@@ -248,9 +248,9 @@ class ParallelStagesE2ETest {
         for (int i = 1; i <= 2; i++) {
             insertPending(tid, sourceA.getId(), "A" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(sourceA.getId());
+        stageService.startStage(sourceA.getId());
         finishByDirector(matchesOf(sourceA.getId()).get(0).getId());
-        lifecycleService.completeStage(sourceA.getId());
+        stageService.completeStage(sourceA.getId());
         Long aWinner = advancerOf(sourceA.getId());
         assertNotNull(aWinner);
 
@@ -263,7 +263,7 @@ class ParallelStagesE2ETest {
         TStageRosterMoveBo move = new TStageRosterMoveBo();
         move.setOverrideId(aRow.getId());
         move.setTargetSeed(1L);
-        rosterService.moveRosterRow(merge.getId(), move);
+        rosterOverrideService.moveRosterRow(merge.getId(), move);
         assertEquals(1L, entryMapper.selectById(aRow.getId()).getSlot(),
             "拖到座位后应落在 1 号位");
 
@@ -271,9 +271,9 @@ class ParallelStagesE2ETest {
         for (int i = 1; i <= 2; i++) {
             insertPending(tid, sourceB.getId(), "B" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(sourceB.getId());
+        stageService.startStage(sourceB.getId());
         finishByDirector(matchesOf(sourceB.getId()).get(0).getId());
-        lifecycleService.completeStage(sourceB.getId());
+        stageService.completeStage(sourceB.getId());
 
         // 另一条入边结算后,已经排好的位置必须原样保留
         TStageRosterEntry kept = entryMapper.selectById(aRow.getId());
@@ -358,13 +358,13 @@ class ParallelStagesE2ETest {
         g.setFillMode("AUTO");
         g.setQuota(0);
         bo.setGroups(List.of(g));
-        rosterService.addGroups(target.getId(), bo);
+        rosterGroupService.addGroups(target.getId(), bo);
 
         for (TStageRosterGroupBo existing : allGroups(target)) {
             boolean matches = Objects.equals(existing.getSourceStageId(), source.getId())
                 && Objects.equals(existing.getResultFilter(), resultFilter);
             if (!matches) {
-                rosterService.removeGroup(target.getId(), existing.getId());
+                rosterGroupService.removeGroup(target.getId(), existing.getId());
             }
         }
     }
@@ -378,11 +378,11 @@ class ParallelStagesE2ETest {
         g.setFillMode("AUTO");
         g.setQuota(0);
         bo.setGroups(List.of(g));
-        rosterService.addGroups(target.getId(), bo);
+        rosterGroupService.addGroups(target.getId(), bo);
     }
 
     private List<TStageRosterGroupBo> allGroups(TStageVo stage) {
-        return rosterService.listByTarget(stage.getId()).stream()
+        return rosterGroupService.listByTarget(stage.getId()).stream()
             .filter(vo -> vo.getGroups() != null)
             .flatMap(vo -> vo.getGroups().stream())
             .toList();

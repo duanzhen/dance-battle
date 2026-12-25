@@ -6,7 +6,7 @@ import com.dance.street.game.domain.vo.MatchRoundScoreVo;
 import com.dance.street.game.domain.vo.StageFlowVo;
 import com.dance.street.game.domain.vo.TMatchParticipantVo;
 import com.dance.street.game.domain.vo.TMatchVo;
-import com.dance.street.game.engine.common.ScorePublishState;
+import com.dance.street.game.common.ScorePublishState;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import lombok.RequiredArgsConstructor;

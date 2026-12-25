@@ -9,13 +9,12 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,8 +58,10 @@ class RosterGroupTableTest {
     @Autowired private TTournamentMapper tournamentMapper;
     @Autowired private TStageMapper stageMapper;
     @Autowired private TCompetitorMapper competitorMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterGroupService;
+    @Autowired private StageRosterService rosterGroupStore;
+    @Autowired private StageRosterService rosterEntryStore;
 
     /**
      * 自定义出口的形状和系统默认衔接完全一样(ADVANCE / 无圈 / 无名次段),但它是人配的。
@@ -78,8 +79,8 @@ class RosterGroupTableTest {
         bo.setSourceStageId(a.getId());
         bo.setResultFilter(OutcomeStatusEnum.ADVANCE.getCode());
         bo.setFillMode("AUTO");
-        rosterService.addGroups(c.getId(), bo);
-        Long customId = rosterService.groupsOfStage(c.getId()).stream()
+        rosterGroupService.addGroups(c.getId(), bo);
+        Long customId = rosterGroupStore.groupsOfStage(c.getId()).stream()
             .filter(g -> a.getId().equals(g.getSourceStageId()))
             .map(TStageRosterGroupBo::getId)
             .findFirst()
@@ -88,7 +89,7 @@ class RosterGroupTableTest {
         // 在 B 与 C 之间插一段 → 触发 C 的名单对账(链上前驱从 B 变成新段)
         TStageVo z = newStage(tid, "Z", b.getId());
 
-        List<TStageRosterGroupBo> after = rosterService.groupsOfStage(c.getId());
+        List<TStageRosterGroupBo> after = rosterGroupStore.groupsOfStage(c.getId());
         assertTrue(after.stream().anyMatch(g -> customId.equals(g.getId())),
             "人工配的出口必须保留(不能按长相当过期默认组删掉),实际=" + after);
         assertTrue(after.stream().noneMatch(g -> Integer.valueOf(1).equals(g.getGenerated())
@@ -122,8 +123,8 @@ class RosterGroupTableTest {
         settled.setStatus(StageConstants.STAGE_SETTLED);
         stageMapper.updateById(settled);
 
-        rosterService.rebuildEntries(target.getId());
-        List<TStageRosterEntry> rows = rosterService.entriesOf(target.getId());
+        rosterEntryStore.rebuildEntries(target.getId());
+        List<TStageRosterEntry> rows = rosterEntryStore.entriesOf(target.getId());
         assertTrue(rows.stream().noneMatch(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind())
                 && e.getSlot() != null),
             "多入边不做自动落座,所有人都不占座位号");
@@ -150,7 +151,7 @@ class RosterGroupTableTest {
         TStageVo other = newStage(tid, "另一去向", target.getId());
 
         // 下游赛段当前只有一条建段自动补的默认衔接(source → target)
-        List<TStageRosterGroupBo> groups = rosterService.groupsOfStage(target.getId());
+        List<TStageRosterGroupBo> groups = rosterGroupStore.groupsOfStage(target.getId());
         assertEquals(1, groups.size(), "新赛段应只有一条默认衔接");
         Long generated = groups.get(0).getId();
 
@@ -158,11 +159,11 @@ class RosterGroupTableTest {
         addRankGroup(tid, other.getId(), source.getId(), 1, 1);
 
         // 再删默认出口:下游赛段变成"零来源",应被允许(删掉就是删掉)
-        rosterService.removeGroup(target.getId(), generated);
-        assertTrue(rosterService.groupsOfStage(target.getId()).isEmpty(),
+        rosterGroupService.removeGroup(target.getId(), generated);
+        assertTrue(rosterGroupStore.groupsOfStage(target.getId()).isEmpty(),
             "删掉唯一来源后,目标赛段应没有来源组");
         // 另一去向的人工出口不受影响
-        assertTrue(rosterService.groupsOfStage(other.getId()).stream()
+        assertTrue(rosterGroupStore.groupsOfStage(other.getId()).stream()
                 .anyMatch(g -> Integer.valueOf(1).equals(g.getRankStart())),
             "另一去向的人工出口应保留");
     }
@@ -180,8 +181,8 @@ class RosterGroupTableTest {
         TStageRosterBo bo = new TStageRosterBo();
         bo.setSourceStageId(sourceStageId);
         bo.setGroups(List.of(g));
-        rosterService.addGroups(targetStageId, bo);
-        return rosterService.groupsOfStage(targetStageId).stream()
+        rosterGroupService.addGroups(targetStageId, bo);
+        return rosterGroupStore.groupsOfStage(targetStageId).stream()
             .filter(x -> Integer.valueOf(start).equals(x.getRankStart()))
             .map(TStageRosterGroupBo::getId).findFirst()
             .orElseThrow(() -> new AssertionError("出口未写入"));

@@ -13,8 +13,8 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageConfigBo;
 import com.dance.street.game.domain.vo.RefereeMatchVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -24,8 +24,9 @@ import com.dance.street.game.mapper.TRefereeStageMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
 import com.dance.street.game.service.IRefereeMatchService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -84,8 +85,9 @@ class AuditionRefereeReassignAfterCheckInTest {
     @Autowired private TRefereeStageMapper refereeStageMapper;
     @Autowired private TMatchRefereeMapper matchRefereeMapper;
     @Autowired private TMatchParticipantMapper participantMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
+    @Autowired private StageService stageService;
+    @Autowired private AuditionStage auditionCircleService;
+    @Autowired private StageCheckInService perCompetitorCheckInService;
     @Autowired private IRefereeMatchService refereeMatchService;
 
     /** 签到后把两个圈的裁判对调:新绑定生效、签到不动、开赛照常通过。 */
@@ -98,7 +100,7 @@ class AuditionRefereeReassignAfterCheckInTest {
             List.of(List.of(refA), List.of(refB)));
 
         // 开始签到(配置保存/签到页打开即建圈并绑裁判)
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circlesOf(stage.getId());
         assertEquals(2, circles.size(), "应建出 2 个圈");
         assertEquals(List.of(refA), circleRefereeIds(circles.get(0).getId()));
@@ -126,7 +128,7 @@ class AuditionRefereeReassignAfterCheckInTest {
         assertEquals(after.get(1).getId(), matchOf(p2), "选手2 应仍在第 2 圈");
 
         // 每圈都有裁判 → 正常开赛
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
 
         // 从裁判端看:甲只该看到 2 圈、乙只该看到 1 圈(圈级可见性跟着换圈走)
@@ -144,7 +146,7 @@ class AuditionRefereeReassignAfterCheckInTest {
         Long refC = newReferee(tid, "裁判丙");
         TStageVo stage = newAuditionStage(tid, "海选", 1, 2, List.of(List.of(refA)));
 
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circlesOf(stage.getId());
         checkIn(tid, stage, "选手1", "1", circles.get(0).getId());
 
@@ -154,7 +156,7 @@ class AuditionRefereeReassignAfterCheckInTest {
             "第 1 圈应同时挂甲、丙两位裁判");
         assertEquals(List.of(refA, refC), stageRefereeIds(stage.getId()));
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
     }
 
@@ -167,7 +169,7 @@ class AuditionRefereeReassignAfterCheckInTest {
         TStageVo stage = newAuditionStage(tid, "海选", 2, 4,
             List.of(List.of(refA), List.of(refB)));
 
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circlesOf(stage.getId());
         // 1 圈放 1、3 号,2 圈放 2 号
         Long p1 = checkIn(tid, stage, "选手1", "1", circles.get(0).getId());
@@ -176,7 +178,7 @@ class AuditionRefereeReassignAfterCheckInTest {
 
         // 换圈:甲→2圈(只该看到 2 号),乙→1圈(该看到 1、3 号)
         saveCircleRefereesAndSync(stage, 2, 4, List.of(List.of(refB), List.of(refA)));
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
 
         RefereeMatchVo viewB = refereeMatchService.myMatch(tid, refB, "裁判乙", stage.getId(), null);
@@ -205,7 +207,7 @@ class AuditionRefereeReassignAfterCheckInTest {
         TStageVo stage = newAuditionStage(tid, "海选", 2, 4,
             List.of(List.of(refA), List.of(refB)));
 
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circlesOf(stage.getId());
         checkIn(tid, stage, "选手1", "1", circles.get(0).getId());
         checkIn(tid, stage, "选手2", "2", circles.get(1).getId());
@@ -214,7 +216,7 @@ class AuditionRefereeReassignAfterCheckInTest {
         saveCircleRefereesAndSync(stage, 2, 4, List.of(List.of(refA, refB), List.of()));
 
         ServiceException ex = assertThrows(ServiceException.class,
-            () -> lifecycleService.startStage(stage.getId()));
+            () -> stageService.startStage(stage.getId()));
         assertTrue(ex.getMessage().contains("还没有裁判"),
             "应提示某圈缺裁判,实际: " + ex.getMessage());
         assertEquals(StageConstants.STAGE_DRAFT, stageMapper.selectById(stage.getId()).getStatus(),
@@ -234,7 +236,7 @@ class AuditionRefereeReassignAfterCheckInTest {
         cfg.setTeamCountEnd((long) advanceCount);
         cfg.setRuleConfig(ruleConfig(circles, advanceCount, circleReferees));
         stageService.updateConfig(cfg);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
     }
 
     private String ruleConfig(int circles, int advanceCount, List<List<Long>> circleReferees) {
@@ -303,7 +305,7 @@ class AuditionRefereeReassignAfterCheckInTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(), targetMatchId);
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(), targetMatchId);
         return c.getId();
     }
 

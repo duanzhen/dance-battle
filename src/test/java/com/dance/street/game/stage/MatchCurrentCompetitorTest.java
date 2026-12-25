@@ -5,14 +5,13 @@ import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchParticipant;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TTournament;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageLifecycleService;
 import com.dance.street.game.service.impl.MatchCurrentCompetitorStore;
 import org.dromara.common.redis.utils.RedisUtils;
 import org.junit.jupiter.api.BeforeAll;
@@ -73,7 +72,7 @@ class MatchCurrentCompetitorTest {
     @Autowired
     private TCompetitorMapper competitorMapper;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private MatchCurrentCompetitorStore matchCurrentCompetitorStore;
 
     @Test
     void markGoesThroughSharedCacheAndCanBeCleared() {
@@ -114,19 +113,19 @@ class MatchCurrentCompetitorTest {
         participant.setOutcomeStatus("PENDING");
         participantMapper.insert(participant);
 
-        lifecycleService.setMatchCurrentCompetitor(match.getId(), c.getId());
+        matchCurrentCompetitorStore.setMatchCurrentCompetitor(match.getId(), c.getId());
 
         // 关键断言:值落在共享缓存层(分布式=Redis,单机=RedisUtils 的本地降级),
         // 而不是某个组件自己的私有字段里
         assertEquals(String.valueOf(c.getId()),
             RedisUtils.getCacheObject(MatchCurrentCompetitorStore.KEY_PREFIX + match.getId()),
             "当前上场标记应写入跨实例缓存");
-        assertEquals(c.getId(), lifecycleService.getMatchCurrentCompetitor(match.getId()));
+        assertEquals(c.getId(), matchCurrentCompetitorStore.getMatchCurrentCompetitor(match.getId()));
 
         // 取消标记必须真正删掉键,否则大屏会一直高亮上一个选手
-        lifecycleService.setMatchCurrentCompetitor(match.getId(), null);
+        matchCurrentCompetitorStore.setMatchCurrentCompetitor(match.getId(), null);
         assertNull(RedisUtils.getCacheObject(MatchCurrentCompetitorStore.KEY_PREFIX + match.getId()),
             "取消标记应删除缓存键");
-        assertNull(lifecycleService.getMatchCurrentCompetitor(match.getId()));
+        assertNull(matchCurrentCompetitorStore.getMatchCurrentCompetitor(match.getId()));
     }
 }

@@ -5,7 +5,7 @@ import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.TTournamentBo;
 import com.dance.street.game.domain.vo.TTournamentVo;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;

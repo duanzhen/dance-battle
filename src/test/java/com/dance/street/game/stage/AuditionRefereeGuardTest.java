@@ -10,8 +10,8 @@ import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchRefereeMapper;
@@ -19,8 +19,9 @@ import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TRefereeStageMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -82,20 +83,22 @@ class AuditionRefereeGuardTest {
     @Autowired
     private TMatchRefereeMapper matchRefereeMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private AuditionStage auditionCircleService;
+    @Autowired
+    private StageCheckInService perCompetitorCheckInService;
 
     /** 圈上没有裁判时禁止开赛,并指出是哪个圈。 */
     @Test
     void startAuditionIsRejectedWhenCircleHasNoReferee() {
         Long tid = newTournament("圈无裁判");
         TStageVo stage = newAuditionStage(tid, "海选", 1, 1);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         putPlayerInCircle(tid, stage, "选手1", "1");
 
         ServiceException ex = assertThrows(ServiceException.class,
-            () -> lifecycleService.startStage(stage.getId()));
+            () -> stageService.startStage(stage.getId()));
         assertTrue(ex.getMessage().contains("还没有裁判"),
             "应提示圈上缺裁判,实际: " + ex.getMessage());
         assertEquals(StageConstants.STAGE_DRAFT, stageMapper.selectById(stage.getId()).getStatus(),
@@ -107,12 +110,12 @@ class AuditionRefereeGuardTest {
     void startAuditionPassesWhenEveryCircleHasReferee() {
         Long tid = newTournament("圈有裁判");
         TStageVo stage = newAuditionStage(tid, "海选", 1, 1);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         putPlayerInCircle(tid, stage, "选手1", "1");
         Long refereeId = insertReferee(tid, "裁判A");
         bindRefereeToCircle(circlesOf(stage.getId()).get(0).getId(), refereeId, tid);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
     }
@@ -123,7 +126,7 @@ class AuditionRefereeGuardTest {
         Long tid = newTournament("开赛前可改");
         TStageVo stage = newAuditionStage(tid, "海选", 1, 1);
 
-        lifecycleService.assertRefereesEditable(stage.getId());
+        stageService.assertRefereesEditable(stage.getId());
     }
 
     /** 赛段一旦开始,裁判配置即锁定:增减裁判会让同场选手由不同数量的裁判打分。 */
@@ -131,13 +134,13 @@ class AuditionRefereeGuardTest {
     void refereesAreLockedAfterStart() {
         Long tid = newTournament("开赛后锁定");
         TStageVo stage = newAuditionStage(tid, "海选", 1, 1);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         bindRefereeToCircle(circlesOf(stage.getId()).get(0).getId(), insertReferee(tid, "裁判A"), tid);
         putPlayerInCircle(tid, stage, "选手1", "1");
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         ServiceException ex = assertThrows(ServiceException.class,
-            () -> lifecycleService.assertRefereesEditable(stage.getId()));
+            () -> stageService.assertRefereesEditable(stage.getId()));
         assertTrue(ex.getMessage().contains("裁判配置已锁定"),
             "应提示裁判已锁定,实际: " + ex.getMessage());
     }
@@ -180,7 +183,7 @@ class AuditionRefereeGuardTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(),
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(),
             circlesOf(stage.getId()).get(0).getId());
         return c.getId();
     }

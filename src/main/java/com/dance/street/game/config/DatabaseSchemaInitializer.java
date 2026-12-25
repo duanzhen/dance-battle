@@ -1,8 +1,5 @@
 package com.dance.street.game.config;
 
-import cn.hutool.core.util.IdUtil;
-import com.dance.street.game.domain.bo.TStageRosterGroupBo;
-import com.dance.street.game.engine.common.StageRosterGroupCodec;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,10 +18,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.Timestamp;
-import java.sql.Types;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,22 +33,7 @@ import java.util.regex.Pattern;
  *
  * <p>应用启动时检查数据库与业务表是否存在,缺失时读取建表脚本自动补齐
  * (MySQL 用 {@code sql/game_db.sql},SQLite 用 {@code sql/game_db.sqlite.sql}),
- * 不依赖容器初始化脚本、也不依赖 Spring SQL Init,
- * 因此无论是 Docker Compose、裸 jar、直连已有 MySQL 实例还是 SQLite 文件,表结构都能自动就绪。</p>
- *
- * <p>兜底逻辑全部基于原生 JDBC:</p>
- * <ol>
- *   <li>先尝试用主数据源连接;若报“数据库不存在”,用去掉库名的 URL 连接实例,
- *       执行 {@code CREATE DATABASE IF NOT EXISTS} 建库;</li>
- *   <li>逐表查询元数据判断是否存在(MySQL 用 {@code information_schema},
- *       SQLite 用 {@code sqlite_master}),缺失的表以
- *       {@code CREATE TABLE IF NOT EXISTS} 创建(保留已有表与数据,绝不执行 DROP);</li>
- *   <li>表已存在但缺列时(旧版本建的表 + 新版本新增字段),按脚本里的列定义
- *       {@code ALTER TABLE ... ADD COLUMN} 补齐——同样只加列,不删不改已有列与数据;</li>
- *   <li>SQLite 额外执行脚本中的 {@code CREATE INDEX IF NOT EXISTS}(MySQL 索引内联在表定义中);</li>
- *   <li>可开关: {@code app.schema-init.enabled=false} 或环境变量
- *       {@code SCHEMA_INIT_ENABLED=false} 关闭。</li>
- * </ol>
+ * 不依赖容器初始化脚本、也不依赖 Spring SQL Init。</p>
  *
  * @author duane
  */
@@ -62,7 +41,6 @@ import java.util.regex.Pattern;
 @Component
 public class DatabaseSchemaInitializer implements SmartInitializingSingleton {
 
-    /** 解析 CREATE TABLE 语句及表名(兼容行首注释、带/不带反引号、IF NOT EXISTS) */
     private static final Pattern CREATE_TABLE_PATTERN = Pattern.compile(
         "(?im)^\\s*CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?`?([\\w$]+)`?");
     private static final Pattern CREATE_TABLE_IF_NOT_EXISTS_PATTERN = Pattern.compile(
@@ -77,12 +55,6 @@ public class DatabaseSchemaInitializer implements SmartInitializingSingleton {
     private static final String SQL_RESOURCE_FILESYSTEM = "sql/game_db.sql";
     private static final String SQLITE_SQL_RESOURCE_CLASSPATH = "sql/game_db.sqlite.sql";
     private static final String SQLITE_SQL_RESOURCE_FILESYSTEM = "sql/game_db.sqlite.sql";
-    /** 需要额外放宽 competitor_id 可空性(轮空/待定占位行)的表 */
-    private static final String PARTICIPANT_TABLE = "t_match_participant";
-    /** 需要额外放宽 slot 可空性(多入口汇合时"待落位"行没有座位号)的表 */
-    private static final String ROSTER_ENTRY_TABLE = "t_stage_roster_entry";
-    /** 名单来源组(赛段间依赖的边+取人规则)表:老库的 JSON 规则要一次性搬进来 */
-    private static final String ROSTER_GROUP_TABLE = "t_stage_roster_group";
 
     private final DataSource dataSource;
     private final String jdbcUrl;
@@ -146,12 +118,6 @@ public class DatabaseSchemaInitializer implements SmartInitializingSingleton {
                         existed++;
                         log.debug("数据表已存在,跳过建表: {}", table);
                         added += addMissingColumns(connection, table, ddl, false);
-                        if (PARTICIPANT_TABLE.equals(table)) {
-                            relaxParticipantCompetitorNullable(connection, false, ddl);
-                        }
-                        if (ROSTER_ENTRY_TABLE.equals(table)) {
-                            relaxRosterEntrySlotNullable(connection, false, ddl);
-                        }
                     } else {
                         executeDdl(connection, withIfNotExists(ddl));
                         created++;
@@ -162,9 +128,6 @@ public class DatabaseSchemaInitializer implements SmartInitializingSingleton {
                     log.error("自动建表失败: {} - {}", table, e.getMessage());
                 }
             }
-            ensureCompetitorSourceUnique(connection);
-            migrateRosterGroups(connection, false);
-            collapsePerCompetitorRounds(connection);
         } catch (SQLException e) {
             log.error("连接数据库检查表结构失败: {}", e.getMessage());
             return;
@@ -201,12 +164,6 @@ public class DatabaseSchemaInitializer implements SmartInitializingSingleton {
                         existed++;
                         log.debug("数据表已存在,跳过建表: {}", table);
                         added += addMissingColumns(connection, table, ddl, true);
-                        if (PARTICIPANT_TABLE.equals(table)) {
-                            relaxParticipantCompetitorNullable(connection, true, ddl);
-                        }
-                        if (ROSTER_ENTRY_TABLE.equals(table)) {
-                            relaxRosterEntrySlotNullable(connection, true, ddl);
-                        }
                     } else {
                         executeDdl(connection, withIfNotExists(ddl));
                         created++;
@@ -225,8 +182,6 @@ public class DatabaseSchemaInitializer implements SmartInitializingSingleton {
                     log.error("自动建索引失败: {} - {}", extractIndexName(index), e.getMessage());
                 }
             }
-            migrateRosterGroups(connection, true);
-            collapsePerCompetitorRounds(connection);
         } catch (SQLException e) {
             log.error("连接 SQLite 检查表结构失败: {}", e.getMessage());
             return;
@@ -237,51 +192,6 @@ public class DatabaseSchemaInitializer implements SmartInitializingSingleton {
             log.info("schema 自检完成: 已存在 {} 张,新建 {} 张", existed, created);
         }
         logAddedColumns(added);
-    }
-
-    private static final String COMPETITOR_TABLE = "t_competitor";
-    private static final String COMPETITOR_SOURCE_UK = "uk_competitor_stage_source";
-
-    /**
-     * MySQL 旧库补唯一索引 {@code (stage_id, source_competitor_id)}:建表脚本里的内联索引只对新建表生效,
-     * 已有表要在这里补。幂等;若库里已有重复数据则<b>只告警、不建索引、不删数据</b>(需人工清理后重启)。
-     * SQLite 走脚本里的 {@code CREATE UNIQUE INDEX IF NOT EXISTS},同样在重复数据上只报错不影响启动。
-     */
-    private void ensureCompetitorSourceUnique(Connection connection) {
-        try {
-            if (!tableExists(connection, COMPETITOR_TABLE)) {
-                return;
-            }
-            try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT COUNT(*) FROM information_schema.statistics"
-                    + " WHERE table_schema = ? AND table_name = ? AND index_name = ?")) {
-                ps.setString(1, connection.getCatalog());
-                ps.setString(2, COMPETITOR_TABLE);
-                ps.setString(3, COMPETITOR_SOURCE_UK);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next() && rs.getInt(1) > 0) {
-                        return;
-                    }
-                }
-            }
-            long duplicateGroups;
-            try (Statement st = connection.createStatement();
-                 ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM (SELECT 1 FROM `" + COMPETITOR_TABLE
-                     + "` WHERE source_competitor_id IS NOT NULL"
-                     + " GROUP BY stage_id, source_competitor_id HAVING COUNT(*) > 1) d")) {
-                duplicateGroups = rs.next() ? rs.getLong(1) : 0L;
-            }
-            if (duplicateGroups > 0) {
-                log.warn("schema 自检:{} 存在 {} 组 (stage_id, source_competitor_id) 重复数据,已跳过创建唯一索引 {};"
-                    + "请先人工清理重复行后重启", COMPETITOR_TABLE, duplicateGroups, COMPETITOR_SOURCE_UK);
-                return;
-            }
-            executeDdl(connection, "CREATE UNIQUE INDEX `" + COMPETITOR_SOURCE_UK + "` ON `"
-                + COMPETITOR_TABLE + "` (`stage_id`, `source_competitor_id`)");
-            log.info("schema 自检: 已为 {} 补建唯一索引 {}", COMPETITOR_TABLE, COMPETITOR_SOURCE_UK);
-        } catch (SQLException e) {
-            log.warn("补建 {} 失败(不影响启动): {}", COMPETITOR_SOURCE_UK, e.getMessage());
-        }
     }
 
     private static void logAddedColumns(int added) {
@@ -351,355 +261,6 @@ public class DatabaseSchemaInitializer implements SmartInitializingSingleton {
                 return rs.next() && rs.getInt(1) > 0;
             }
         }
-    }
-
-    /**
-     * 老库的 {@code t_match_participant.competitor_id} 是 NOT NULL;轮空/待定座位需要落 NULL 占位行,
-     * 这里做一次性放宽(只放宽可空性,不动数据):
-     * MySQL 用 {@code MODIFY COLUMN};SQLite 不支持改列,按重建表的方式搬迁。
-     */
-    private static void relaxParticipantCompetitorNullable(Connection connection, boolean sqlite, String ddl)
-        throws SQLException {
-        if (sqlite) {
-            Boolean notNull = null;
-            try (Statement statement = connection.createStatement();
-                 ResultSet rs = statement.executeQuery("PRAGMA table_info(`" + PARTICIPANT_TABLE + "`)")) {
-                while (rs.next()) {
-                    if ("competitor_id".equalsIgnoreCase(rs.getString("name"))) {
-                        notNull = rs.getInt("notnull") == 1;
-                        break;
-                    }
-                }
-            }
-            if (notNull == null || !notNull) {
-                return;
-            }
-            rebuildSqliteParticipant(connection, ddl);
-            log.info("schema 自检: 已放宽 {}.competitor_id 为可空(支持轮空/待定占位行)", PARTICIPANT_TABLE);
-            return;
-        }
-        String nullable = null;
-        try (PreparedStatement ps = connection.prepareStatement(
-            "SELECT is_nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = ? AND column_name = 'competitor_id'")) {
-            ps.setString(1, connection.getCatalog());
-            ps.setString(2, PARTICIPANT_TABLE);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    nullable = rs.getString(1);
-                }
-            }
-        }
-        if (nullable == null || "YES".equalsIgnoreCase(nullable)) {
-            return;
-        }
-        executeDdl(connection, "ALTER TABLE `" + PARTICIPANT_TABLE
-            + "` MODIFY COLUMN `competitor_id` bigint NULL COMMENT '参赛方ID;轮空/待定占位行为 NULL'");
-        log.info("schema 自检: 已放宽 {}.competitor_id 为可空(支持轮空/待定占位行)", PARTICIPANT_TABLE);
-    }
-
-    /** SQLite 不支持 ALTER 去掉 NOT NULL:按「建新表 → 拷数据 → 删旧表 → 改名」搬迁,索引随后由脚本重建 */
-    private static void rebuildSqliteParticipant(Connection connection, String createDdl) throws SQLException {
-        rebuildSqliteTable(connection, PARTICIPANT_TABLE, createDdl, "__slot_rebuild");
-    }
-
-    /**
-     * 老库的 {@code t_stage_roster_entry.slot} 是 NOT NULL;多入口汇合时"待落位"行没有座位号,
-     * 这里做一次性放宽(只放宽可空性,不动数据):MySQL 用 {@code MODIFY COLUMN},SQLite 重建表搬迁。
-     */
-    private static void relaxRosterEntrySlotNullable(Connection connection, boolean sqlite, String ddl)
-        throws SQLException {
-        if (sqlite) {
-            Boolean notNull = null;
-            try (Statement statement = connection.createStatement();
-                 ResultSet rs = statement.executeQuery("PRAGMA table_info(`" + ROSTER_ENTRY_TABLE + "`)")) {
-                while (rs.next()) {
-                    if ("slot".equalsIgnoreCase(rs.getString("name"))) {
-                        notNull = rs.getInt("notnull") == 1;
-                        break;
-                    }
-                }
-            }
-            if (notNull == null || !notNull) {
-                return;
-            }
-            rebuildSqliteTable(connection, ROSTER_ENTRY_TABLE, ddl, "__holding_rebuild");
-            log.info("schema 自检: 已放宽 {}.slot 为可空(支持多入口汇合的待落位行)", ROSTER_ENTRY_TABLE);
-            return;
-        }
-        String nullable = null;
-        try (PreparedStatement ps = connection.prepareStatement(
-            "SELECT is_nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = ? AND column_name = 'slot'")) {
-            ps.setString(1, connection.getCatalog());
-            ps.setString(2, ROSTER_ENTRY_TABLE);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    nullable = rs.getString(1);
-                }
-            }
-        }
-        if (nullable == null || "YES".equalsIgnoreCase(nullable)) {
-            return;
-        }
-        executeDdl(connection, "ALTER TABLE `" + ROSTER_ENTRY_TABLE
-            + "` MODIFY COLUMN `slot` bigint NULL COMMENT '座位号 1..N;NULL=待落位(多入口汇合时由导播拖到座位上)'");
-        log.info("schema 自检: 已放宽 {}.slot 为可空(支持多入口汇合的待落位行)", ROSTER_ENTRY_TABLE);
-    }
-
-    /**
-     * 一次性数据搬迁:把老库里 {@code t_stage.roster_config_json} 的来源组搬进
-     * {@code t_stage_roster_group}(新库不再有这一列)。
-     *
-     * <p>只搬"目标赛段在边表里一条组都没有"的赛段,搬完把该赛段的 JSON 置空作为"已搬迁"标记——
-     * 这样只搬一次;否则之后现场手工删掉的组会在下次重启时复活。</p>
-     *
-     * <p>搬迁时按旧代码的"字段长相"补 {@code generated} 标记:旧数据里那批默认衔接本来就是按长相生成的。
-     * 新写入的行一律由业务代码显式给 {@code generated},不再猜。</p>
-     */
-    private void migrateRosterGroups(Connection connection, boolean sqlite) {
-        try {
-            boolean groupTableExists = sqlite
-                ? sqliteTableExists(connection, ROSTER_GROUP_TABLE)
-                : tableExists(connection, ROSTER_GROUP_TABLE);
-            if (!groupTableExists) {
-                return;
-            }
-            if (!existingColumns(connection, "t_stage", sqlite).contains("roster_config_json")) {
-                return;   // 新库没有这一列,无需搬迁
-            }
-            Set<Long> targetsWithGroups = new HashSet<>();
-            try (Statement statement = connection.createStatement();
-                 ResultSet rs = statement.executeQuery(
-                     "SELECT DISTINCT target_stage_id FROM `" + ROSTER_GROUP_TABLE + "`")) {
-                while (rs.next()) {
-                    targetsWithGroups.add(rs.getLong(1));
-                }
-            }
-            List<long[]> stageRows = new ArrayList<>();
-            List<String> jsonRows = new ArrayList<>();
-            try (Statement statement = connection.createStatement();
-                 ResultSet rs = statement.executeQuery("SELECT id, tenant_id, tournament_id, roster_config_json"
-                     + " FROM t_stage WHERE roster_config_json IS NOT NULL")) {
-                while (rs.next()) {
-                    stageRows.add(new long[]{rs.getLong(1), rs.getLong(2), rs.getLong(3)});
-                    jsonRows.add(rs.getString(4));
-                }
-            }
-            int migrated = 0;
-            for (int i = 0; i < stageRows.size(); i++) {
-                long[] stage = stageRows.get(i);
-                if (targetsWithGroups.contains(stage[0])) {
-                    continue;
-                }
-                List<TStageRosterGroupBo> groups;
-                try {
-                    groups = StageRosterGroupCodec.parse(jsonRows.get(i));
-                } catch (RuntimeException e) {
-                    log.warn("来源组搬迁:赛段[{}]的 JSON 无法解析,已跳过({})", stage[0], e.getMessage());
-                    continue;
-                }
-                int order = 1;
-                for (TStageRosterGroupBo g : groups) {
-                    insertGroupRow(connection, stage, g, order++);
-                }
-                clearRosterJson(connection, stage[0]);
-                migrated++;
-            }
-            if (migrated > 0) {
-                log.info("schema 自检: 已把 {} 个赛段的来源组从 roster_config_json 搬迁到 {}",
-                    migrated, ROSTER_GROUP_TABLE);
-            }
-        } catch (Exception e) {
-            // 搬迁失败不影响启动:业务仍能跑,只是老数据没带过来
-            log.warn("来源组一次性搬迁失败(不影响启动): {}", e.getMessage());
-        }
-    }
-
-    /**
-     * 一次性数据搬迁(逐选手赛制):老库把「一个选手一个 round」当成了回合,与新的
-     * 「一场一个回合 + participant 承载选手」模型冲突。这里把每个海选/排名赛场次的
-     * 多余回合合并成一个:先把打分明细 re-point 到保留回合,再删掉其余回合。
-     *
-     * <p>幂等:只处理「回合数 &gt; 1」的逐选手赛段的场次;新库每场只有一个回合,不受影响。
-     * 座位制(淘汰/擂台/自由对抗)的 BO 多局是合法多回合,不在处理范围。</p>
-     */
-    private void collapsePerCompetitorRounds(Connection connection) {
-        try {
-            List<Long> matchIds = new ArrayList<>();
-            try (Statement statement = connection.createStatement();
-                 ResultSet rs = statement.executeQuery(
-                     "SELECT m.id FROM t_match m JOIN t_stage s ON m.stage_id = s.id"
-                         + " WHERE s.stage_mode IN ('AUDITION','RANK')")) {
-                while (rs.next()) {
-                    matchIds.add(rs.getLong(1));
-                }
-            }
-            int collapsed = 0;
-            for (Long matchId : matchIds) {
-                List<Long> roundIds = new ArrayList<>();
-                try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT id FROM t_match_round WHERE match_id = ? ORDER BY round_sequence, id")) {
-                    ps.setLong(1, matchId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            roundIds.add(rs.getLong(1));
-                        }
-                    }
-                }
-                if (roundIds.size() <= 1) {
-                    continue;
-                }
-                long keep = roundIds.get(0);
-                Set<Long> drop = new HashSet<>(roundIds.subList(1, roundIds.size()));
-                // 打分明细里同 (裁判, 选手, 维度) 只保留一行:先到的保留,重复的删掉,
-                // 否则 re-point 到同一回合会撞唯一键(uk_round_score),导致整场搬迁失败。
-                Set<String> kept = new HashSet<>();
-                List<long[]> repoint = new ArrayList<>();
-                List<Long> duplicateRowIds = new ArrayList<>();
-                try (Statement statement = connection.createStatement();
-                     ResultSet rs = statement.executeQuery(
-                         "SELECT id, round_id, referee_id, competitor_id, dimension FROM t_round_score"
-                             + " WHERE round_id IN (" + joinIds(roundIds) + ")")) {
-                    while (rs.next()) {
-                        long rowId = rs.getLong(1);
-                        long roundId = rs.getLong(2);
-                        String key = rs.getObject(3) + "|" + rs.getObject(4) + "|" + rs.getObject(5);
-                        if (roundId == keep) {
-                            kept.add(key);
-                        } else if (drop.contains(roundId)) {
-                            if (kept.contains(key)) {
-                                duplicateRowIds.add(rowId);
-                            } else {
-                                kept.add(key);
-                                repoint.add(new long[]{rowId, roundId});
-                            }
-                        }
-                    }
-                }
-                for (Long rowId : duplicateRowIds) {
-                    executeDdl(connection, "DELETE FROM t_round_score WHERE id = " + rowId);
-                }
-                for (long[] row : repoint) {
-                    executeDdl(connection, "UPDATE t_round_score SET round_id = " + keep
-                        + " WHERE id = " + row[0]);
-                }
-                executeDdl(connection, "DELETE FROM t_match_round WHERE id IN (" + joinIds(drop) + ")");
-                collapsed++;
-            }
-            if (collapsed > 0) {
-                log.info("schema 自检: 已把 {} 个逐选手赛场次的多余轮次合并为一个回合(round),打分已重挂到保留回合",
-                    collapsed);
-            }
-        } catch (Exception e) {
-            // 搬迁失败不影响启动:业务仍能跑
-            log.warn("逐选手轮次一次性合并失败(不影响启动): {}", e.getMessage());
-        }
-    }
-
-    /** 把 ID 集合拼成 SQL 的 IN 列表(值均为内部数字 ID,无注入面) */
-    private static String joinIds(java.util.Collection<Long> ids) {
-        StringBuilder sb = new StringBuilder();
-        for (Long id : ids) {
-            if (sb.length() > 0) {
-                sb.append(',');
-            }
-            sb.append(id);
-        }
-        return sb.toString();
-    }
-
-    private static void insertGroupRow(Connection connection, long[] stage, TStageRosterGroupBo g, int order)
-        throws SQLException {
-        String sql = "INSERT INTO `" + ROSTER_GROUP_TABLE + "` (id, tenant_id, tournament_id, target_stage_id,"
-            + " source_stage_id, result_filter, zone, round_no, rank_start, rank_end, rank_by_zone,"
-            + " score_min, score_max, fill_mode, quota, order_by, sort_order, auto_generated, create_time)"
-            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            int i = 1;
-            ps.setLong(i++, IdUtil.getSnowflakeNextId());
-            ps.setLong(i++, stage[1]);
-            ps.setLong(i++, stage[2]);
-            ps.setLong(i++, stage[0]);
-            if (g.getSourceStageId() == null) {
-                ps.setNull(i++, Types.BIGINT);
-            } else {
-                ps.setLong(i++, g.getSourceStageId());
-            }
-            ps.setString(i++, g.getResultFilter());
-            ps.setString(i++, g.getZone());
-            if (g.getRound() == null) {
-                ps.setNull(i++, Types.INTEGER);
-            } else {
-                ps.setInt(i++, g.getRound());
-            }
-            if (g.getRankStart() == null) {
-                ps.setNull(i++, Types.INTEGER);
-            } else {
-                ps.setInt(i++, g.getRankStart());
-            }
-            if (g.getRankEnd() == null) {
-                ps.setNull(i++, Types.INTEGER);
-            } else {
-                ps.setInt(i++, g.getRankEnd());
-            }
-            ps.setInt(i++, Boolean.TRUE.equals(g.getRankByZone()) ? 1 : 0);
-            if (g.getScoreMin() == null) {
-                ps.setNull(i++, Types.DECIMAL);
-            } else {
-                ps.setBigDecimal(i++, g.getScoreMin());
-            }
-            if (g.getScoreMax() == null) {
-                ps.setNull(i++, Types.DECIMAL);
-            } else {
-                ps.setBigDecimal(i++, g.getScoreMax());
-            }
-            ps.setString(i++, g.getFillMode() == null ? "AUTO" : g.getFillMode());
-            ps.setInt(i++, g.getQuota() == null ? 0 : g.getQuota());
-            ps.setString(i++, g.getOrderBy());
-            ps.setInt(i++, order);
-            // 旧数据里"长得像默认衔接"的就是当年自动生成的那些,搬进来时补上标记
-            ps.setInt(i++, g.looksLikeGeneratedDefault() ? 1 : 0);
-            ps.setTimestamp(i, new Timestamp(System.currentTimeMillis()));
-            ps.executeUpdate();
-        }
-    }
-
-    private static void clearRosterJson(Connection connection, long stageId) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-            "UPDATE t_stage SET roster_config_json = NULL WHERE id = ?")) {
-            ps.setLong(1, stageId);
-            ps.executeUpdate();
-        }
-    }
-
-    /** SQLite 改列(去 NOT NULL)的唯一做法:按建表脚本重建同构新表并搬迁数据,索引随后由脚本重建 */
-    private static void rebuildSqliteTable(Connection connection, String table, String createDdl, String tmpSuffix)
-        throws SQLException {
-        String tmp = table + tmpSuffix;
-        Set<String> existing = existingColumns(connection, table, true);
-        List<String> copyCols = new ArrayList<>();
-        for (String col : parseColumnDefinitions(createDdl).keySet()) {
-            if (existing.contains(col)) {
-                copyCols.add("`" + col + "`");
-            }
-        }
-        String columnList = String.join(", ", copyCols);
-        executeDdl(connection, "DROP TABLE IF EXISTS `" + tmp + "`");
-        executeDdl(connection, renameCreateTable(createDdl, tmp));
-        if (!copyCols.isEmpty()) {
-            executeDdl(connection, "INSERT INTO `" + tmp + "` (" + columnList + ") SELECT " + columnList
-                + " FROM `" + table + "`");
-        }
-        executeDdl(connection, "DROP TABLE `" + table + "`");
-        executeDdl(connection, "ALTER TABLE `" + tmp + "` RENAME TO `" + table + "`");
-    }
-
-    /** 把 CREATE TABLE 语句里的表名替换成新名(用于 SQLite 重建搬迁) */
-    private static String renameCreateTable(String ddl, String newName) {
-        Matcher matcher = CREATE_TABLE_PATTERN.matcher(ddl);
-        if (matcher.find()) {
-            return ddl.substring(0, matcher.start(1)) + newName + ddl.substring(matcher.end(1));
-        }
-        return ddl;
     }
 
     private static void executeDdl(Connection connection, String ddl) throws SQLException {

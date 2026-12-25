@@ -39,21 +39,6 @@ export const addStage = (data: StageForm) => {
   });
 };
 
-/**
- * 修改赛段流程(兼容入口)
- *
- * 后端已把它收敛成「只改配置」:请求里带的 prevStageId / nextStageId 一律被忽略,
- * 不会再改赛段链。新代码请用 updateStageConfig(配置)。
- * 赛段在链上的位置不允许调整,移动入口已移除。
- * @param data
- */
-export const updateStage = (data: StageForm) => {
-  return request({
-    url: '/game/stage',
-    method: 'put',
-    data
-  });
-};
 
 /**
  * 修改赛段配置(配置面板唯一入口)

@@ -12,8 +12,8 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.RefereeMatchVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchRefereeMapper;
@@ -21,9 +21,10 @@ import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
 import com.dance.street.game.service.IRefereeMatchService;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,9 +72,10 @@ class RefereeAuditionAdvanceInfoTest {
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TRefereeMapper refereeMapper;
     @Autowired private TMatchRefereeMapper matchRefereeMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
+    @Autowired private StageService stageService;
+    @Autowired private AuditionStage auditionCircleService;
+    @Autowired private StageCheckInService perCompetitorCheckInService;
+    @Autowired private MatchExecutionService matchResultService;
     @Autowired private IRefereeMatchService refereeMatchService;
 
     @Test
@@ -94,7 +96,7 @@ class RefereeAuditionAdvanceInfoTest {
         bo.setRuleConfig("{\"mode\":\"AUDITION\",\"circles\":1,\"advanceCount\":1,"
             + "\"maxScore\":10,\"circleAdvanceCounts\":[1]}");
         TStageVo stage = stageService.insertByBo(bo);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         TMatch circle = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
             .eq(TMatch::getStageId, stage.getId())).get(0);
 
@@ -111,7 +113,7 @@ class RefereeAuditionAdvanceInfoTest {
         Long cid1 = insertCompetitor(tid, stage, "甲", "1", circle.getId());
         Long cid2 = insertCompetitor(tid, stage, "乙", "2", circle.getId());
         Long cid3 = insertCompetitor(tid, stage, "丙", "3", circle.getId());
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         // 打分前:本圈 1 人、本赛段 1 人
         RefereeMatchVo before = refereeMatchService.myMatch(tid, ref.getId(), "裁判A",
@@ -138,7 +140,7 @@ class RefereeAuditionAdvanceInfoTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(), matchId);
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(), matchId);
         return c.getId();
     }
 

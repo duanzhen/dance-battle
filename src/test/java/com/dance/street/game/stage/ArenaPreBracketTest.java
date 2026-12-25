@@ -7,13 +7,13 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterBo;
 import com.dance.street.game.domain.vo.PreBracketVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageService;
-import com.dance.street.game.service.ITStageRosterService;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.StageService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -68,9 +68,11 @@ class ArenaPreBracketTest {
     @Autowired
     private TCompetitorMapper competitorMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageFlowQueryService;
     @Autowired
-    private ITStageRosterService rosterService;
+    private StageService stageService;
+    @Autowired
+    private StageRosterService rosterGroupService;
 
     /** 上一赛段已出晋级者、擂台赛名单还没写入:对战树应能看到这 8 个人的座位。 */
     @Test
@@ -82,7 +84,7 @@ class ArenaPreBracketTest {
         wireRosterFrom(arena.getId(), prev.getId());
         prev = settleWithAdvancers(tid, prev.getId(), 16, 8);
 
-        PreBracketVo vo = stageService.getPreBracket(arena.getId());
+        PreBracketVo vo = stageFlowQueryService.getPreBracket(arena.getId());
 
         assertEquals("PREVIEW", vo.getStatus(), "擂台赛段应支持预排,而不是 UNSUPPORTED");
         assertEquals(8, vo.getSeededCompetitors().size(), "应列出 8 名预排晋级者");
@@ -118,7 +120,7 @@ class ArenaPreBracketTest {
             competitorMapper.insert(c);
         }
 
-        PreBracketVo vo = stageService.getPreBracket(arena.getId());
+        PreBracketVo vo = stageFlowQueryService.getPreBracket(arena.getId());
 
         assertEquals("GENERATED", vo.getStatus());
         assertEquals(new ArrayList<>(List.of(1L, 2L, 4L, 5L)),
@@ -134,7 +136,7 @@ class ArenaPreBracketTest {
         prev = settleWithAdvancers(tid, prev.getId(), 16, 8);
         TStageVo group = newStage(tid, "排名赛", "RANK", 8L, 4L, prev.getId());
 
-        assertEquals("UNSUPPORTED", stageService.getPreBracket(group.getId()).getStatus());
+        assertEquals("UNSUPPORTED", stageFlowQueryService.getPreBracket(group.getId()).getStatus());
     }
 
     // ===== 造数据 =====
@@ -190,6 +192,6 @@ class ArenaPreBracketTest {
         bo.setSourceStageId(sourceStageId);
         bo.setResultFilter(OutcomeStatusEnum.ADVANCE.getCode());
         bo.setFillMode("AUTO");
-        rosterService.addGroups(targetStageId, bo);
+        rosterGroupService.addGroups(targetStageId, bo);
     }
 }

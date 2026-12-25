@@ -8,7 +8,7 @@ import com.dance.street.game.domain.TMatchReferee;
 import com.dance.street.game.domain.TRefereeStage;
 import com.dance.street.game.domain.TReferee;
 import com.dance.street.game.domain.TStage;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.domain.bo.StageRefereeBo;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchRefereeMapper;

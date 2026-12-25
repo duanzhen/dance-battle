@@ -25,22 +25,21 @@ import com.dance.street.game.domain.vo.TPlayerVo;
 import com.dance.street.game.domain.vo.TStageRosterVo;
 import com.dance.street.game.domain.vo.TStageVo;
 import com.dance.street.game.domain.vo.TTournamentVo;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.StageFlowSupport;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITPlayerService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITTournamentService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -81,7 +80,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>赛段流程→添加赛段:{@code ITStageService.insertByBo}(afterStageId 声明挂在哪段之后)</li>
  *   <li>赛段配置面板→保存:{@code ITStageService.updateConfig} + {@code ensureAuditionCircles}
  *       (控制器 editConfig 里就是这么串的)</li>
- *   <li>出口配置面板:{@code ITStageRosterService.addGroups / removeGroup / listByTarget}</li>
+ *   <li>出口配置面板:{@code StageRosterService.addGroups / removeGroup / listByTarget}</li>
  *   <li>选手页建档 + 签到页签到:{@code ITPlayerService.insertByBo / checkIn / editCheckIn}</li>
  *   <li>导播台:开赛 / 判罚 / 完成赛段 / 撤销数据 / 中间态加减人 / 撤销人工条目</li>
  * </ul>
@@ -119,10 +118,14 @@ class FullLifecycleE2ETest {
 
     @Autowired private ITTournamentService tournamentService;
     @Autowired private ITPlayerService playerService;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITStageRosterService rosterService;
-    @Autowired private ITMatchResultService matchResultService;
+    @Autowired private StageService stageService;
+    @Autowired private AuditionStage auditionCircleService;
+    @Autowired private StageRosterService rosterGroupService;
+    @Autowired private StageRosterService rosterGroupStore;
+    @Autowired private StageRosterService rosterEntryStore;
+    @Autowired private StageRosterService rosterOverrideService;
+    @Autowired private StageRosterService rosterConfirmationService;
+    @Autowired private MatchExecutionService matchResultService;
     @Autowired private TStageMapper stageMapper;
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TMatchMapper matchMapper;
@@ -205,7 +208,7 @@ class FullLifecycleE2ETest {
 
         // ---------- 3. 配置海选(配置面板保存 + 建圈) ----------
         saveAuditionConfig(tid, audition, plan, referees, advance);
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         List<TMatch> circles = matchesOf(audition.getId());
         assertEquals(plan.circles(), circles.size(), "应按配置建出 " + plan.circles() + " 个圈");
         if (plan.circles() > 1) {
@@ -228,7 +231,7 @@ class FullLifecycleE2ETest {
         configurePerCircleExit(audition, firstKo, plan, advance);
 
         // ---------- 7b. 开赛 + 开赛后签到锁定守卫 ----------
-        lifecycleService.startStage(audition.getId());
+        stageService.startStage(audition.getId());
         assertEquals(StageConstants.STAGE_GAMING, statusOf(audition.getId()), "海选开赛后应进行中");
         if (withGuards) {
             assertGuardRejectsCheckInEditAfterStart(checkedIn.get(0));
@@ -237,7 +240,7 @@ class FullLifecycleE2ETest {
 
         // ---------- 8. 打分(可能触发二海)→ 完成海选 ----------
         runAudition(plan, audition, circles, referees, rng, advance);
-        assertEquals(advance, rosterService.candidates(firstKo.getId()).getGroups().stream()
+        assertEquals(advance, rosterGroupService.candidates(firstKo.getId()).getGroups().stream()
                 .mapToLong(g -> g.getCompetitors().size()).sum(),
             "按圈出口的候选数应等于各圈名额之和");
 
@@ -260,14 +263,14 @@ class FullLifecycleE2ETest {
         for (int i = 1; i < knockouts.size(); i++) {
             TStageVo stage = knockouts.get(i);
             int entrants = expectedAdvance;
-            rosterService.applyRoster(stage.getId(), null);
+            rosterConfirmationService.applyRoster(stage.getId());
             assertEquals(entrants, competitorCount(stage.getId()),
                 stage.getName() + " 应装配 " + entrants + " 人");
             if (i == 1 && withGuards && withReset) {
                 // 下游已开赛:再撤销上一段必须被守卫拦下(撤销只能从后往前)
-                lifecycleService.startStage(stage.getId());
+                stageService.startStage(stage.getId());
                 ServiceException ex = assertThrows(ServiceException.class,
-                    () -> lifecycleService.resetStageToDraft(firstKo.getId()),
+                    () -> stageService.resetStageToDraft(firstKo.getId()),
                     "下游已开赛时撤销上游应被拒绝");
                 assertTrue(ex.getMessage().contains("下游赛段"), "实际:" + ex.getMessage());
                 hit("错误操作守卫");
@@ -360,7 +363,7 @@ class FullLifecycleE2ETest {
             TStageRosterGroupBo g = new TStageRosterGroupBo();
             g.setSourceStageId(audition.getId());
             g.setResultFilter("ADVANCE");
-            g.setZone(StageFlowSupport.circleZone(i + 1));
+            g.setZone(AuditionStage.circleZone(i + 1));
             g.setRankByZone(true);
             g.setRankStart(1);
             g.setRankEnd(plan.quotas()[i]);
@@ -369,13 +372,13 @@ class FullLifecycleE2ETest {
             groups.add(g);
         }
         // 海选来源的默认出口是"按圈固定边":先清空原有出口,再按计划重配(避免与自动生成的重复取人)
-        for (TStageRosterGroupBo g : rosterService.groupsOfStage(target.getId())) {
+        for (TStageRosterGroupBo g : rosterGroupStore.groupsOfStage(target.getId())) {
             if (audition.getId().equals(g.getSourceStageId())) {
-                rosterService.removeGroup(target.getId(), g.getId());
+                rosterGroupService.removeGroup(target.getId(), g.getId());
             }
         }
         bo.setGroups(groups);
-        rosterService.addGroups(target.getId(), bo);
+        rosterGroupService.addGroups(target.getId(), bo);
     }
 
     // ==================================================================
@@ -442,7 +445,7 @@ class FullLifecycleE2ETest {
             submitAuditionScores(circles.get(c), referees.get(c), plan.quotas()[c],
                 c + 1 == tieCircle);
         }
-        StageCompleteVo done = lifecycleService.completeStage(audition.getId());
+        StageCompleteVo done = stageService.completeStage(audition.getId());
 
         int guard = 0;
         while (Boolean.TRUE.equals(done.getTiebreaker()) && guard++ < 4) {
@@ -454,7 +457,7 @@ class FullLifecycleE2ETest {
             for (TMatch tb : pending) {
                 submitDistinctScores(tb, refereeOfZone(tb, circles, referees));
             }
-            done = lifecycleService.completeStage(audition.getId());
+            done = stageService.completeStage(audition.getId());
         }
         assertTrue(Boolean.TRUE.equals(done.getCompleted()),
             "海选应正常结算完成,实际:" + done.getMessage());
@@ -537,9 +540,9 @@ class FullLifecycleE2ETest {
         TStageRosterOverrideBo add = new TStageRosterOverrideBo();
         add.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         add.setGuestName(guestName);
-        rosterService.addOverride(stage.getId(), add);
+        rosterOverrideService.addOverride(stage.getId(), add);
 
-        List<TStageRosterEntry> entries = rosterService.entriesOf(stage.getId()).stream()
+        List<TStageRosterEntry> entries = rosterEntryStore.entriesOf(stage.getId()).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .filter(e -> !RosterConstants.ENTRY_ORIGIN_MANUAL.equals(e.getOrigin()))
             .toList();
@@ -550,10 +553,10 @@ class FullLifecycleE2ETest {
         TStageRosterOverrideBo remove = new TStageRosterOverrideBo();
         remove.setOp(RosterConstants.OVERRIDE_REMOVE);
         remove.setSourceCompetitorId(victim.getSourceCompetitorId());
-        rosterService.addOverride(stage.getId(), remove);
+        rosterOverrideService.addOverride(stage.getId(), remove);
 
         // 人工条目可见:外卡一条 + 移出座位一条
-        assertEquals(2, rosterService.listOverrides(stage.getId()).size(), "两条人工调整都应出现在列表里");
+        assertEquals(2, rosterOverrideService.listOverrides(stage.getId()).size(), "两条人工调整都应出现在列表里");
         hit("中间态增减");
         return new RosterEditOutcome(removedName, guestName);
     }
@@ -561,7 +564,7 @@ class FullLifecycleE2ETest {
     /** 装配后回验:人数守恒,被剔除的人不在、外卡在。 */
     private void assertEntrantsAfterApply(TStageVo stage, int advance, RosterEditOutcome edited) {
         placeAllHolding(stage.getId());
-        rosterService.applyRoster(stage.getId(), null);
+        rosterConfirmationService.applyRoster(stage.getId());
         List<TCompetitor> entered = competitorsOf(stage.getId());
         assertEquals(advance, entered.size(), "一减一加后人数应与名额一致");
         if (edited != null) {
@@ -574,20 +577,20 @@ class FullLifecycleE2ETest {
 
     /** 撤销赛段重来:重置 → 重新装配(人工调整保留)→ 重新判罚 → 再结算。 */
     private void resetAndReplay(TStageVo stage, int advance, RosterEditOutcome edited) {
-        lifecycleService.resetStageToDraft(stage.getId());
+        stageService.resetStageToDraft(stage.getId());
         assertEquals(StageConstants.STAGE_DRAFT, statusOf(stage.getId()), "撤销后应回到规划中");
         assertEquals(0, competitorCount(stage.getId()), "撤销应清掉上一轮的快照名单");
         // 中间层人工调整是"重新确认的起点",不能丢
         if (edited != null) {
-            assertTrue(rosterService.entriesOf(stage.getId()).stream()
+            assertTrue(rosterEntryStore.entriesOf(stage.getId()).stream()
                     .anyMatch(e -> edited.guestName().equals(e.getGuestName())),
                 "撤销后中间态的人工调整应保留");
         }
-        rosterService.applyRoster(stage.getId(), null);
+        rosterConfirmationService.applyRoster(stage.getId());
         assertEquals(advance, competitorCount(stage.getId()), "重新装配人数应与名额一致");
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         judgeMatches(stage);
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertEquals(StageConstants.STAGE_SETTLED, statusOf(stage.getId()), "重来后应正常结束");
         hit("撤销赛段重来");
     }
@@ -598,13 +601,13 @@ class FullLifecycleE2ETest {
 
     /** 完整跑一段淘汰:开赛(带未结算守卫校验)→ 判罚 → 完成 → 校验晋级人数。 */
     private void judgeKnockout(TStageVo stage, boolean withGuards) {
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         if (withGuards) {
             assertGuardsOnKnockoutStage(stage);
         }
         int expectedAdvancers = expectedAdvancers(stage);
         judgeMatches(stage);
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertStageSettled(stage, expectedAdvancers);
     }
 
@@ -612,7 +615,7 @@ class FullLifecycleE2ETest {
     private void judgeKnockoutStarted(TStageVo stage) {
         int expectedAdvancers = expectedAdvancers(stage);
         judgeMatches(stage);
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
         assertStageSettled(stage, expectedAdvancers);
     }
 
@@ -854,7 +857,7 @@ class FullLifecycleE2ETest {
 
     /** 多条入边(如海选多圈/汇合)→ 人先进待落座;模拟导播拖到座位上后再确认名单 */
     private void placeAllHolding(Long stageId) {
-        List<TStageRosterEntry> rows = rosterService.entriesOf(stageId);
+        List<TStageRosterEntry> rows = rosterEntryStore.entriesOf(stageId);
         Set<Long> used = new HashSet<>();
         rows.stream().map(TStageRosterEntry::getSlot).filter(Objects::nonNull).forEach(used::add);
         List<TStageRosterOrderBo.Item> items = new ArrayList<>();
@@ -873,7 +876,7 @@ class FullLifecycleE2ETest {
             used.add(next);
         }
         if (!items.isEmpty()) {
-            rosterService.reorderRoster(stageId, items);
+            rosterOverrideService.reorderRoster(stageId, items);
         }
     }
 }

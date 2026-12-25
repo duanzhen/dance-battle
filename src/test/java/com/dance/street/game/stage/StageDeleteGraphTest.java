@@ -11,20 +11,20 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TMatchBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.PromotionTarget;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.RuleConfigParser;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.PromotionTarget;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.RuleConfigParser;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TStageRosterEntryMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITMatchService;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -65,8 +65,9 @@ class StageDeleteGraphTest {
         }
     }
 
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterGroupStore;
+    @Autowired private StageRosterService rosterEntryStore;
     @Autowired private ITMatchService matchService;
     @Autowired private TTournamentMapper tournamentMapper;
     @Autowired private TStageMapper stageMapper;
@@ -85,7 +86,7 @@ class StageDeleteGraphTest {
         setStatus(a.getId(), StageConstants.STAGE_GAMING);
         TCompetitor advancer = competitor(tid, a.getId(), "1", OutcomeStatusEnum.ADVANCE);
 
-        TStageRosterGroupBo bc = rosterService.groupsOfStage(c.getId()).getFirst();
+        TStageRosterGroupBo bc = rosterGroupStore.groupsOfStage(c.getId()).getFirst();
         TStageRosterEntry oldRow = new TStageRosterEntry();
         oldRow.setTournamentId(tid);
         oldRow.setTargetStageId(c.getId());
@@ -111,11 +112,11 @@ class StageDeleteGraphTest {
         assertEquals(0, entryMapper.selectCount(Wrappers.<TStageRosterEntry>lambdaQuery()
                 .eq(TStageRosterEntry::getTargetStageId, b.getId())),
             "被删赛段自己的中间态座位也应清理");
-        List<TStageRosterGroupBo> groups = rosterService.groupsOfStage(c.getId());
+        List<TStageRosterGroupBo> groups = rosterGroupStore.groupsOfStage(c.getId());
         assertEquals(1, groups.size());
         assertEquals(a.getId(), groups.getFirst().getSourceStageId(), "B 的入边应改挂到 C");
 
-        List<TStageRosterEntry> rows = rosterService.entriesOf(c.getId());
+        List<TStageRosterEntry> rows = rosterEntryStore.entriesOf(c.getId());
         assertTrue(rows.stream().noneMatch(row -> b.getId().equals(row.getSourceStageId())),
             "C 不应继续保留来自 B 的人员行");
         assertTrue(rows.stream().noneMatch(row -> bc.getId().equals(row.getSourceGroupId())),

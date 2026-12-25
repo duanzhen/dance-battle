@@ -5,11 +5,11 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageRosterVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -56,8 +56,8 @@ class StageDeleteFollowUpTest {
         }
     }
 
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterGroupService;
     @Autowired private TTournamentMapper tournamentMapper;
     @Autowired private TStageMapper stageMapper;
 
@@ -82,7 +82,7 @@ class StageDeleteFollowUpTest {
     }
 
     private List<TStageRosterGroupBo> groupsOf(Long stageId) {
-        return rosterService.listByTarget(stageId).stream()
+        return rosterGroupService.listByTarget(stageId).stream()
             .map(TStageRosterVo::getGroups)
             .findFirst()
             .orElse(List.of());

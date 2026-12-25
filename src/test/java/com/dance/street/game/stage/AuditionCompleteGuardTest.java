@@ -13,8 +13,8 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.StageCompleteVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -22,9 +22,10 @@ import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -89,11 +90,13 @@ class AuditionCompleteGuardTest {
     @Autowired
     private TMatchRefereeMapper matchRefereeMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private AuditionStage auditionCircleService;
     @Autowired
-    private ITMatchResultService matchResultService;
+    private StageCheckInService perCompetitorCheckInService;
+    @Autowired
+    private MatchExecutionService matchResultService;
 
     @Test
     void completeIsBlockedWhileSomeCompetitorHasNoScore() {
@@ -107,7 +110,7 @@ class AuditionCompleteGuardTest {
         score(circleId, parts.get(1).getCompetitorId(), new BigDecimal("8.0"));
 
         // 1) 点完成赛段会被拦下:赛段保持进行中,不能把没打分的人当 0 分淘汰
-        StageCompleteVo result = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo result = stageService.completeStage(stage.getId());
         assertFalse(result.getCompleted(), "未判完不应结束");
         assertTrue(result.getMessage().contains("选手3"),
             "原因里应点名未打分的选手,实际: " + result.getMessage());
@@ -116,7 +119,7 @@ class AuditionCompleteGuardTest {
 
         // 2) 补齐最后一位后即可正常结束
         score(circleId, parts.get(2).getCompetitorId(), new BigDecimal("7.0"));
-        StageCompleteVo settled = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo settled = stageService.completeStage(stage.getId());
         assertTrue(settled.getCompleted(), "全员判完后应能结束");
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
     }
@@ -136,7 +139,7 @@ class AuditionCompleteGuardTest {
         withdrawn.setOutcomeStatus(OutcomeStatusEnum.WITHDRAWN.getCode());
         competitorMapper.updateById(withdrawn);
 
-        StageCompleteVo result = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo result = stageService.completeStage(stage.getId());
         assertTrue(result.getCompleted(), "打 0 分与标记退赛都不应算未判完");
     }
 
@@ -156,7 +159,7 @@ class AuditionCompleteGuardTest {
         score(circleId, parts.get(2).getCompetitorId(), new BigDecimal("4"));
 
         // 1) 首次点完成:当场生成加赛,返回值标记 tiebreaker 并给出可直接展示的原因
-        StageCompleteVo result = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo result = stageService.completeStage(stage.getId());
         assertFalse(result.getCompleted(), "有加赛未判完不应算结束");
         assertTrue(result.getTiebreaker(), "同分加赛必须显式标记,前端才能弹「需要加赛」");
         assertNotNull(result.getMessage());
@@ -168,7 +171,7 @@ class AuditionCompleteGuardTest {
             "加赛未判完时赛段应保持进行中");
 
         // 2) 加赛还没打分就再点:仍是加赛口径(而不是笼统的"还有选手未打分")
-        StageCompleteVo again = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo again = stageService.completeStage(stage.getId());
         assertFalse(again.getCompleted());
         assertTrue(again.getTiebreaker(), "加赛未判完再次点击同样应标记 tiebreaker");
         assertTrue(again.getMessage().contains("需要加赛"),
@@ -184,7 +187,7 @@ class AuditionCompleteGuardTest {
         score(tiebreakers.get(0).getId(), tbParts.get(0).getCompetitorId(), new BigDecimal("9.8"));
         score(tiebreakers.get(0).getId(), tbParts.get(1).getCompetitorId(), new BigDecimal("9.1"));
 
-        StageCompleteVo settled = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo settled = stageService.completeStage(stage.getId());
         assertTrue(settled.getCompleted(), "加赛判完后应能结束赛段");
         assertFalse(settled.getTiebreaker(), "已结束时不应再标记加赛");
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
@@ -213,13 +216,13 @@ class AuditionCompleteGuardTest {
             + "\"circleAdvanceCounts\":[1]}");
         TStageVo stage = stageService.insertByBo(bo);
 
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         Long refereeId = insertReferee(tid, "裁判A");
         bindRefereeToCircle(circlesOf(stage.getId()).get(0).getId(), refereeId, tid);
         for (int i = 1; i <= 3; i++) {
             putPlayerInCircle(tid, stage, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
         return stage;
     }
@@ -265,7 +268,7 @@ class AuditionCompleteGuardTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(),
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(),
             circlesOf(stage.getId()).get(0).getId());
         return c.getId();
     }

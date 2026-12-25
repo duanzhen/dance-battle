@@ -27,16 +27,16 @@ import com.dance.street.game.domain.TCompetitorMember;
 import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TCompetitorMemberMapper;
 import com.dance.street.game.mapper.TCompetitorMapper;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.SnowflakeJson;
-import com.dance.street.game.engine.common.enums.StageModeEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.SnowflakeJson;
+import com.dance.street.game.common.enums.StageModeEnum;
 import com.dance.street.game.service.ITPlayerService;
 import com.dance.street.game.service.ITCompetitorService;
 import com.dance.street.game.service.ITTournamentService;
-import com.dance.street.game.service.ITStageService;
 import com.dance.street.game.service.ITCompetitorMemberService;
-import com.dance.street.game.service.ITStageLifecycleService;
 import com.dance.street.game.service.TournamentEventNotifier;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.StageCheckInService;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -67,10 +67,10 @@ public class TPlayerServiceImpl implements ITPlayerService {
     private final ITCompetitorService competitorService;
     private final TCompetitorMapper competitorMapper;
     private final ITTournamentService tournamentService;
-    private final ITStageService stageService;
+    private final StageService stageService;
     private final ITCompetitorMemberService competitorMemberService;
     private final TCompetitorMemberMapper competitorMemberMapper;
-    private final ITStageLifecycleService stageLifecycleService;
+    private final StageCheckInService checkInService;
     private final TournamentEventNotifier tournamentEventNotifier;
 
     /**
@@ -394,7 +394,7 @@ public class TPlayerServiceImpl implements ITPlayerService {
             if (StageModeEnum.require(firstStage.getStageMode()).perCompetitor()) {
                 // 海选/排名赛:落圈由前端指定(matchId 或尚未建圈时的 zoneIndex),
                 // 后端不再按号码/名额推导;多圈未指定会被 appendStageCompetitor 拒绝
-                stageLifecycleService.appendStageCompetitor(firstStage.getId(), competitorId, bo.getMatchId(), bo.getZoneIndex());
+                checkInService.appendStageCompetitor(firstStage.getId(), competitorId, bo.getMatchId(), bo.getZoneIndex());
             }
 
         } else if ("JOIN".equalsIgnoreCase(checkInType)) {
@@ -512,7 +512,7 @@ public class TPlayerServiceImpl implements ITPlayerService {
         }
         // 改号(原圈内按新号码重排)或指定换圈时,把参赛方从旧场次挪到目标圈并重排
         if (numberChanged || bo.getMatchId() != null) {
-            stageLifecycleService.relocateCheckInCompetitor(firstStage.getId(), competitor.getId(), bo.getMatchId());
+            checkInService.relocateCheckInCompetitor(firstStage.getId(), competitor.getId(), bo.getMatchId());
         }
 
         String oldName = player.getName();
@@ -573,7 +573,7 @@ public class TPlayerServiceImpl implements ITPlayerService {
                 .eq(TCompetitorMember::getPlayerId, playerId));
         } else {
             // 最后一名成员:从圈场次移除并清理参赛单位(已有打分记录时由底层拦截)
-            stageLifecycleService.removeCheckInCompetitor(firstStage.getId(), competitor.getId());
+            checkInService.removeCheckInCompetitor(firstStage.getId(), competitor.getId());
             competitorMemberMapper.delete(Wrappers.<TCompetitorMember>lambdaQuery()
                 .eq(TCompetitorMember::getCompetitorId, competitor.getId()));
             competitorMapper.deleteById(competitor.getId());

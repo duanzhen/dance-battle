@@ -17,8 +17,8 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.StageCompleteVo;
 import com.dance.street.game.domain.vo.TPlayerVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -28,12 +28,13 @@ import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITPlayerService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
 import com.dance.street.game.service.ITRefereeStageService;
 import com.dance.street.game.service.RefereeSseNotifier;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.sse.core.TournamentEventSseEmitterManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -154,13 +155,15 @@ class AuditionLateCheckInTest {
     @Autowired
     private TPlayerMapper playerMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private AuditionStage auditionCircleService;
+    @Autowired
+    private StageCheckInService perCompetitorCheckInService;
     @Autowired
     private ITPlayerService playerService;
     @Autowired
-    private ITMatchResultService matchResultService;
+    private MatchExecutionService matchResultService;
     @Autowired
     private RecordingRefereeNotifier refereeNotifier;
 
@@ -177,7 +180,7 @@ class AuditionLateCheckInTest {
         Long c4 = putCompetitor(tid, stage, circle2, "老选手4", "4");
 
         bindRefereeToAllCircles(tid, stage.getId());
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
 
         Long latePlayer = newPlayer(tid, "迟到者");
@@ -212,7 +215,7 @@ class AuditionLateCheckInTest {
         putCompetitor(tid, stage, circle1, "老选手1", "1");
         putCompetitor(tid, stage, circle2, "老选手4", "4");
         bindRefereeToAllCircles(tid, stage.getId());
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         refereeNotifier.events.clear();
         Long latePlayer = newPlayer(tid, "迟到者");
@@ -233,7 +236,7 @@ class AuditionLateCheckInTest {
         TStageVo stage = startRank(tid);
         putRankCompetitor(tid, stage, "选手1", "1");
         putRankCompetitor(tid, stage, "选手2", "2");
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = circlesOf(stage.getId()).get(0);
 
         refereeNotifier.events.clear();
@@ -261,7 +264,7 @@ class AuditionLateCheckInTest {
         Long c4 = putCompetitor(tid, stage, circle2, "老选手4", "4");
 
         bindRefereeToAllCircles(tid, stage.getId());
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         Long latePlayer = newPlayer(tid, "迟到者");
         Long late = playerService.checkIn(checkInBo(latePlayer, "5", circle2)).getCompetitorId();
@@ -272,7 +275,7 @@ class AuditionLateCheckInTest {
         score(circle2, c4, "5");
         score(circle2, late, "9.5");
 
-        StageCompleteVo result = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo result = stageService.completeStage(stage.getId());
         assertTrue(result.getCompleted(), "全员判完后应能结束,实际: " + result.getMessage());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
 
@@ -293,11 +296,11 @@ class AuditionLateCheckInTest {
         Long c2 = putCompetitor(tid, stage, circle, "老选手2", "2");
 
         bindRefereeToAllCircles(tid, stage.getId());
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         score(circle, c1, "9");
         score(circle, c2, "9");
-        StageCompleteVo result = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo result = stageService.completeStage(stage.getId());
         assertFalse(result.getCompleted());
         assertTrue(result.getTiebreaker(), "应进入加赛中间态,实际: " + result.getMessage());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
@@ -335,7 +338,7 @@ class AuditionLateCheckInTest {
         Long tid = newTournament("开赛后未指定圈");
         TStageVo stage = startAudition(tid, new int[]{1, 1});
         bindRefereeToAllCircles(tid, stage.getId());
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         Long latePlayer = newPlayer(tid, "迟到者");
         CheckInBo bo = new CheckInBo();
@@ -380,7 +383,7 @@ class AuditionLateCheckInTest {
             + ",\"advanceCount\":" + total + ",\"maxScore\":100,\"circleAdvanceCounts\":"
             + quotas + "}");
         TStageVo stage = stageService.insertByBo(bo);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         return stage;
     }
 
@@ -419,7 +422,7 @@ class AuditionLateCheckInTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(), circleId);
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(), circleId);
         return c.getId();
     }
 

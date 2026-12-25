@@ -14,8 +14,8 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -23,10 +23,10 @@ import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -90,13 +90,17 @@ class AuditionZoneExitTest {
     @Autowired
     private TMatchRefereeMapper matchRefereeMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private AuditionStage auditionCircleService;
     @Autowired
-    private ITStageRosterService rosterService;
+    private StageCheckInService perCompetitorCheckInService;
     @Autowired
-    private ITMatchResultService matchResultService;
+    private StageRosterService rosterGroupService;
+    @Autowired
+    private StageRosterService rosterConfirmationService;
+    @Autowired
+    private MatchExecutionService matchResultService;
 
     @Test
     void zone1ExitTakesCandidatesFromSingleCircle() {
@@ -110,7 +114,7 @@ class AuditionZoneExitTest {
         TStageVo next = newKnockoutStage(tid, "4强", 2, audition.getId());
 
         // 先把圈建出来:单圈即第 1 圈,与多圈同一套 ZONE-k 命名
-        lifecycleService.ensureAuditionCircles(audition.getId());
+        auditionCircleService.ensureCircles(audition.getId());
         assertEquals("ZONE-1", circlesOf(audition.getId()).get(0).getDisplayZone(),
             "前置条件:单圈海选的场次分区应为 ZONE-1");
         // 出口规则写 ZONE-1 —— 线上就是这么配的
@@ -125,18 +129,18 @@ class AuditionZoneExitTest {
         for (int i = 1; i <= 4; i++) {
             putPlayerInCircle(tid, audition, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(audition.getId());
+        stageService.startStage(audition.getId());
         Long circleId = circlesOf(audition.getId()).get(0).getId();
         List<TMatchParticipant> parts = participantsOf(circleId);
         score(circleId, parts.get(0).getCompetitorId(), new BigDecimal("9"));
         score(circleId, parts.get(1).getCompetitorId(), new BigDecimal("8"));
         score(circleId, parts.get(2).getCompetitorId(), new BigDecimal("7"));
         score(circleId, parts.get(3).getCompetitorId(), new BigDecimal("6"));
-        assertTrue(lifecycleService.completeStage(audition.getId()).getCompleted(),
+        assertTrue(stageService.completeStage(audition.getId()).getCompleted(),
             "海选应正常结束");
 
         // 装名单:选手必须真的进下一个赛段(此前这里恒为 0)
-        int brought = rosterService.applyRoster(next.getId(), null);
+        int brought = rosterConfirmationService.applyRoster(next.getId());
         assertEquals(2, brought, "「第1圈名次 1~2」应取到 2 人,实际带入 " + brought);
         List<TCompetitor> rows = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
             .eq(TCompetitor::getStageId, next.getId()));
@@ -196,16 +200,16 @@ class AuditionZoneExitTest {
         TStageRosterBo bo = new TStageRosterBo();
         bo.setSourceStageId(sourceStageId);
         bo.setGroups(List.of(g));
-        rosterService.addGroups(targetStageId, bo);
+        rosterGroupService.addGroups(targetStageId, bo);
     }
 
     /** 移除自动生成的默认衔接组(源=直接前驱、无圈/无名次段),与 TTournamentServiceImpl 口径一致 */
     private void removeGeneratedDefault(Long targetStageId, Long sourceStageId) {
-        List<TStageRosterGroupBo> groups = rosterService.listByTarget(targetStageId).get(0).getGroups();
+        List<TStageRosterGroupBo> groups = rosterGroupService.listByTarget(targetStageId).get(0).getGroups();
         for (TStageRosterGroupBo g : groups) {
             if (Objects.equals(g.getSourceStageId(), sourceStageId)
                 && g.getZone() == null && g.getRankStart() == null && g.getRankEnd() == null) {
-                rosterService.removeGroup(targetStageId, g.getId());
+                rosterGroupService.removeGroup(targetStageId, g.getId());
                 return;
             }
         }
@@ -250,7 +254,7 @@ class AuditionZoneExitTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(),
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(),
             circlesOf(stage.getId()).get(0).getId());
     }
 

@@ -7,7 +7,7 @@ import com.dance.street.game.domain.bo.TStageRosterOrderBo;
 import com.dance.street.game.domain.bo.TStageRosterOverrideBo;
 import com.dance.street.game.domain.bo.TStageRosterRemoveBo;
 import com.dance.street.game.mcp.IMcpTool;
-import com.dance.street.game.service.ITStageRosterService;
+import com.dance.street.game.roster.StageRosterService;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.dromara.common.core.exception.ServiceException;
@@ -32,9 +32,9 @@ public class McpRosterTools implements IMcpTool {
         "add", "remove", "participants"
     );
 
-    private final ITStageRosterService rosterService;
+    private final StageRosterService rosterService;
 
-    public McpRosterTools(ITStageRosterService rosterService) {
+    public McpRosterTools(StageRosterService rosterService) {
         this.rosterService = rosterService;
     }
 
@@ -48,7 +48,7 @@ public class McpRosterTools implements IMcpTool {
         properties.put("overrideIds", McpToolSupport.idListProperty("Manual override ids to delete."));
         properties.put("data", McpToolSupport.objectProperty(
             "TStageRosterBo, TStageRosterGroupBo, TStageRosterOverrideBo, TStageRosterOrderBo, "
-                + "TStageRosterMoveBo, TStageRosterRemoveBo, or {manualSelections} depending on action."
+                + "TStageRosterMoveBo, or TStageRosterRemoveBo depending on action."
         ));
         return McpToolSupport.definition(
             "manage_rosters",
@@ -97,7 +97,7 @@ public class McpRosterTools implements IMcpTool {
                         McpToolSupport.requiredObject(arguments, "data", TStageRosterGroupBo.class));
                     yield Map.of("updated", true);
                 }
-                case "apply" -> rosterService.applyRoster(stageId, manualSelections(arguments));
+                case "apply" -> rosterService.applyRoster(stageId);
                 case "skip" -> {
                     rosterService.markSkipped(stageId);
                     yield Map.of("skipped", true);
@@ -154,17 +154,6 @@ public class McpRosterTools implements IMcpTool {
 
     private static boolean requiresStage(String action) {
         return !Set.of("by_source").contains(action);
-    }
-
-    private static Map<Long, List<Long>> manualSelections(Map<String, Object> arguments) {
-        Object raw = arguments.get("data");
-        if (raw == null) {
-            return null;
-        }
-        if (raw instanceof Map<?, ?> map && map.containsKey("manualSelections")) {
-            raw = map.get("manualSelections");
-        }
-        return McpToolSupport.longListMap(raw);
     }
 
     private static List<TStageRosterOrderBo.Item> orderItems(Map<String, Object> arguments) {

@@ -6,11 +6,11 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageRosterVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -65,9 +65,9 @@ class StageDeleteGuardTest {
     @Autowired
     private TStageMapper stageMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageRosterService rosterService;
+    private StageRosterService rosterGroupService;
 
     private Long newTournament(String name) {
         TTournament t = new TTournament();
@@ -140,13 +140,13 @@ class StageDeleteGuardTest {
         TStageVo downstream = newStage(tid, "决赛", upstream.getId());
 
         // 建链时下游自动生成了指向海选的默认来源组
-        List<TStageRosterGroupBo> groups = rosterService.listByTarget(downstream.getId()).stream()
+        List<TStageRosterGroupBo> groups = rosterGroupService.listByTarget(downstream.getId()).stream()
             .map(TStageRosterVo::getGroups).findFirst().orElse(List.of());
         assertEquals(1, groups.size(), "下游应有 1 条默认名单来源组");
         assertEquals(upstream.getId(), groups.get(0).getSourceStageId(), "来源组应指向海选");
 
         // 锁定下游名单(已跳过),此时删除上游会破坏它的名单来源
-        rosterService.markSkipped(downstream.getId());
+        rosterGroupService.markSkipped(downstream.getId());
         ServiceException ex = assertThrows(ServiceException.class,
             () -> delete(upstream.getId()), "下游名单已锁定时不允许删除上游");
         assertTrue(ex.getMessage().contains("请先重置该赛段后再删除"),
@@ -157,11 +157,11 @@ class StageDeleteGuardTest {
             "被拒后下游的前驱应保持不变");
 
         // 解锁后可正常删除:拦截是可恢复的,不是死路
-        rosterService.resetByTarget(downstream.getId());
+        rosterGroupService.resetByTarget(downstream.getId());
         assertTrue(delete(upstream.getId()), "解锁后应可删除上游");
 
         // 下游成为链头,删除后补齐流程应给它补回签到来源组(而不是留下空名单)
-        List<TStageRosterGroupBo> after = rosterService.listByTarget(downstream.getId()).stream()
+        List<TStageRosterGroupBo> after = rosterGroupService.listByTarget(downstream.getId()).stream()
             .map(TStageRosterVo::getGroups).findFirst().orElse(List.of());
         assertEquals(1, after.size(), "下游应被补回 1 条来源组");
         assertNull(after.get(0).getSourceStageId(), "下游成为入口赛段后来源组应为签到(无上游)");

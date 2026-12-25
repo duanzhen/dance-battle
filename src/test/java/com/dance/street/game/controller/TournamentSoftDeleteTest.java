@@ -11,10 +11,10 @@ import com.dance.street.game.domain.vo.TTournamentVo;
 import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TVisSceneMapper;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITTournamentService;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 import org.junit.jupiter.api.BeforeAll;
@@ -71,8 +71,8 @@ class TournamentSoftDeleteTest {
     @Autowired private TPlayerMapper playerMapper;
     @Autowired private TVisSceneMapper visSceneMapper;
     @Autowired private DataSource dataSource;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterGroupService;
 
     @Test
     void deleteMarksTournamentOnlyAndKeepsSubordinateData() throws Exception {
@@ -133,7 +133,7 @@ class TournamentSoftDeleteTest {
         TStageVo upstream = stageService.insertByBo(newStageBo(tid, "海选", null));
         TStageVo downstream = stageService.insertByBo(newStageBo(tid, "决赛", upstream.getId()));
         // 下游名单已跳过(锁定):删除单个赛段时这会拦住上游,但"删除整个赛事"不该被拦
-        rosterService.markSkipped(downstream.getId());
+        rosterGroupService.markSkipped(downstream.getId());
 
         assertTrue(tournamentService.deleteWithValidByIds(List.of(tid), true),
             "整场软删除不应被赛段级守卫拦住");

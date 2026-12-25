@@ -7,14 +7,13 @@ import com.dance.street.game.domain.bo.TStageRosterBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageRosterVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
 import com.dance.street.game.domain.TTournament;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,8 +54,9 @@ class ExitConfigConsistencyTest {
     @Autowired private TTournamentMapper tournamentMapper;
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TStageMapper stageMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterGroupService;
+    @Autowired private StageRosterService rosterEntryStore;
 
     /** 开赛前把出口改成「第 1~2 名」并摘掉整单默认:结算后中间层按该规则取人收敛到 2 人。 */
     @Test
@@ -66,39 +66,16 @@ class ExitConfigConsistencyTest {
         insertCompetitors(tid, audition.getId(), 4);
         // 上游还是 DRAFT 时配好下游出口(上游开赛后不允许再改它的出口)
         TStageVo round16 = newStage(tid, "16强", "KNOCKOUT", 4L, 2L, audition.getId());
-        rosterService.addGroups(round16.getId(), customExit(audition.getId(), 1, 2));
+        rosterGroupService.addGroups(round16.getId(), customExit(audition.getId(), 1, 2));
         removeGeneratedDefault(round16.getId(), audition.getId());
         settle(audition.getId());
 
         assertEquals(2, playerRows(round16.getId()), "自定义出口(第 1~2 名)应把中间层收敛到 2 人");
-        assertEquals(4, rosterService.entriesOf(round16.getId()).size(),
+        assertEquals(4, rosterEntryStore.entriesOf(round16.getId()).size(),
             "座位数仍按计划规模,空位照占号");
     }
 
     /** 改链后默认边原地跟随新前驱 —— 中间层必须按新来源重建。 */
-    @Test
-    void linkChangeRebuildsMiddleLayerAfterExitRulesChanged() {
-        Long tid = newTournament("exit-config-move");
-        TStageVo audition = newStage(tid, "海选", "AUDITION", 0L, 2L, null);
-        insertCompetitors(tid, audition.getId(), 4);
-        TStageVo round16 = newStage(tid, "16强", "KNOCKOUT", 4L, 2L, audition.getId());
-        insertCompetitors(tid, round16.getId(), 4);
-        TStageVo revival = newStage(tid, "复活赛", "KNOCKOUT", 8L, 2L, round16.getId());
-        // 开赛前给复活赛加自定义出口(来源=海选),此时海选仍是 DRAFT
-        rosterService.addGroups(revival.getId(), customExit(audition.getId(), 1, 2));
-        settle(audition.getId());
-        settle(round16.getId());
-
-        // 复活赛:默认整单接 16强(4 人) + 自定义出口"海选第 1~2 名"(2 人,不同参赛方)= 6 人
-        assertEquals(6, playerRows(revival.getId()));
-
-        // 把 16强 移到复活赛之后:复活赛的默认边原地跟随新前驱(海选),
-        // 与"海选第 1~2 名"取的是同一批人 → 并集收敛到海选的晋级者
-        stageService.moveStageAfter(round16.getId(), revival.getId());
-
-        assertEquals(4, playerRows(revival.getId()),
-            "改链后默认边接海选,与自定义出口并集 = 海选的晋级者");
-    }
 
     // ===== 工具 =====
 
@@ -118,19 +95,19 @@ class ExitConfigConsistencyTest {
 
     /** 模拟出口面板"按名次段出口已覆盖第 1 名 → 摘掉系统自动补的默认出口" */
     private void removeGeneratedDefault(Long targetStageId, Long sourceStageId) {
-        List<TStageRosterVo> rosters = rosterService.listByTarget(targetStageId);
+        List<TStageRosterVo> rosters = rosterGroupService.listByTarget(targetStageId);
         List<TStageRosterGroupBo> groups = rosters.get(0).getGroups();
         for (TStageRosterGroupBo g : groups) {
             if (java.util.Objects.equals(g.getSourceStageId(), sourceStageId)
                 && (Integer.valueOf(1).equals(g.getGenerated()) || g.getZone() != null)) {
-                rosterService.removeGroup(targetStageId, g.getId());
+                rosterGroupService.removeGroup(targetStageId, g.getId());
                 return;
             }
         }
     }
 
     private long playerRows(Long stageId) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .count();
     }

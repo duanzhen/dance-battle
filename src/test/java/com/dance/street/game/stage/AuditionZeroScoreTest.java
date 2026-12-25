@@ -14,10 +14,10 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.domain.TStageRosterEntry;
 import com.dance.street.game.domain.bo.TStageRosterOrderBo;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -25,11 +25,11 @@ import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
-import com.dance.street.game.service.impl.settle.SettlementSupport;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -96,22 +96,28 @@ class AuditionZeroScoreTest {
     @Autowired
     private TMatchRefereeMapper matchRefereeMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private AuditionStage auditionCircleService;
     @Autowired
-    private ITStageRosterService rosterService;
+    private StageCheckInService perCompetitorCheckInService;
     @Autowired
-    private ITMatchResultService matchResultService;
+    private StageRosterService rosterGroupService;
     @Autowired
-    private SettlementSupport settlementSupport;
+    private StageRosterService rosterEntryStore;
+    @Autowired
+    private StageRosterService rosterOverrideService;
+    @Autowired
+    private StageRosterService rosterConfirmationService;
+    @Autowired
+    private MatchExecutionService matchResultService;
 
     /** 15 人有分、5 人 0 分:只晋级 15 人,第 16 个名额留空 → 下一赛段 1 场轮空。 */
     @Test
     void zeroScoreNeverAdvancesAndLeavesTheQuotaVacant() {
         Long tid = newTournament("0分不晋级");
         TStageVo stage = newAuditionStage(tid, "海选", 16);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         // 开赛前配好下游出口(上游开赛后不允许再改它的出口)
         TStageVo round16 = createStage(tid, "16强", "KNOCKOUT", 16L, 8L, stage.getId(),
             "{\"mode\":\"KNOCKOUT\",\"knockout\":{\"teamsCount\":16,\"advanceCount\":8,"
@@ -123,7 +129,7 @@ class AuditionZeroScoreTest {
         for (int i = 1; i <= 20; i++) {
             putPlayerInCircle(tid, stage, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         for (int no = 1; no <= 15; no++) {
             score(circleId, cidOf(stage.getId(), no), new BigDecimal("9"));
@@ -131,7 +137,7 @@ class AuditionZeroScoreTest {
         for (int no = 16; no <= 20; no++) {
             score(circleId, cidOf(stage.getId(), no), BigDecimal.ZERO);
         }
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
 
         assertEquals(15, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "0 分一定不晋级:16 个名额只填 15 个,剩下的留空");
@@ -148,13 +154,13 @@ class AuditionZeroScoreTest {
 
         // 下一赛段按海选出口「圈内第 1~16 名(结果不限)」取人:0 分的一个都不能带进来
         placeAllHolding(round16.getId());
-        assertEquals(15, rosterService.applyRoster(round16.getId(), null),
+        assertEquals(15, rosterConfirmationService.applyRoster(round16.getId()),
             "0 分不晋级:下一赛段只能带上 15 人");
         assertEquals(15, competitorMapper.selectCount(Wrappers.<TCompetitor>lambdaQuery()
             .eq(TCompetitor::getStageId, round16.getId())), "0 分选手不应出现在下一赛段名单里");
 
         // 第 16 个位置留空 → 16 人签表 1 场轮空
-        lifecycleService.startStage(round16.getId());
+        stageService.startStage(round16.getId());
         List<TMatch> matches = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
             .eq(TMatch::getStageId, round16.getId()));
         assertEquals(8, matches.size(), "16 人签表应为 8 场");
@@ -169,7 +175,7 @@ class AuditionZeroScoreTest {
     void zeroScoreInTiebreakerCannotFillTheQuota() {
         Long tid = newTournament("加赛0分");
         TStageVo stage = newAuditionStage(tid, "海选", 16);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         // 开赛前配好下游出口(上游开赛后不允许再改它的出口)
         TStageVo round16 = createStage(tid, "16强", "KNOCKOUT", 16L, 8L, stage.getId(),
             "{\"mode\":\"KNOCKOUT\",\"knockout\":{\"teamsCount\":16,\"advanceCount\":8,"
@@ -181,7 +187,7 @@ class AuditionZeroScoreTest {
         for (int i = 1; i <= 20; i++) {
             putPlayerInCircle(tid, stage, "选手" + i, String.valueOf(i));
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         // 13 人稳进;14-19 号 7 分同分争最后 3 个名额;20 号 0 分
         for (int no = 1; no <= 13; no++) {
@@ -191,7 +197,7 @@ class AuditionZeroScoreTest {
             score(circleId, cidOf(stage.getId(), no), new BigDecimal("7"));
         }
         score(circleId, cidOf(stage.getId(), 20), BigDecimal.ZERO);
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
 
         List<TMatch> tiebreakers = tiebreakersOf(stage.getId());
         assertEquals(1, tiebreakers.size(), "应创建一场二海");
@@ -213,7 +219,7 @@ class AuditionZeroScoreTest {
         // 加赛不自动结算:必须由导播台点「完成赛段」才结算
         assertEquals(StageConstants.MATCH_GAMING, matchMapper.selectById(second.getId()).getStatus(),
             "二海全员判完后不得自动结算");
-        assertTrue(lifecycleService.completeStage(stage.getId()).getCompleted(),
+        assertTrue(stageService.completeStage(stage.getId()).getCompleted(),
             "二海判完后点完成赛段:13 + 2 人晋级,赛段直接结束");
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
 
@@ -228,7 +234,7 @@ class AuditionZeroScoreTest {
 
         // 出口按圈内名次取人:0 分的 4 个(16-19)加一海的 0 分(20)一个都不能带进来
         placeAllHolding(round16.getId());
-        assertEquals(15, rosterService.applyRoster(round16.getId(), null),
+        assertEquals(15, rosterConfirmationService.applyRoster(round16.getId()),
             "加赛打 0 分的人也一个都不能进下一赛段");
         List<String> brought = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, round16.getId()))
@@ -294,7 +300,7 @@ class AuditionZeroScoreTest {
         group.setFillMode("AUTO");
         group.setQuota(0);
         bo.setGroups(List.of(group));
-        rosterService.addGroups(targetStageId, bo);
+        rosterGroupService.addGroups(targetStageId, bo);
     }
 
     private void score(Long matchId, Long competitorId, BigDecimal value) {
@@ -336,7 +342,7 @@ class AuditionZeroScoreTest {
         c.setNumber(number);
         c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(c);
-        lifecycleService.appendStageCompetitor(stage.getId(), c.getId(),
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(),
             circlesOf(stage.getId()).get(0).getId());
     }
 
@@ -346,7 +352,7 @@ class AuditionZeroScoreTest {
                 .orderByAsc(TMatch::getDisplayRow)
                 .orderByAsc(TMatch::getId))
             .stream()
-            .filter(m -> !settlementSupport.isTiebreaker(m))
+            .filter(m -> !AuditionStage.isTiebreaker(m))
             .toList();
     }
 
@@ -389,7 +395,7 @@ class AuditionZeroScoreTest {
 
     /** 海选多圈 = 多条入边 → 人先进待落座;模拟导播拖到座位上后再确认名单 */
     private void placeAllHolding(Long stageId) {
-        List<TStageRosterEntry> rows = rosterService.entriesOf(stageId);
+        List<TStageRosterEntry> rows = rosterEntryStore.entriesOf(stageId);
         Set<Long> used = new HashSet<>();
         rows.stream().map(TStageRosterEntry::getSlot).filter(Objects::nonNull).forEach(used::add);
         List<TStageRosterOrderBo.Item> items = new ArrayList<>();
@@ -408,7 +414,7 @@ class AuditionZeroScoreTest {
             used.add(next);
         }
         if (!items.isEmpty()) {
-            rosterService.reorderRoster(stageId, items);
+            rosterOverrideService.reorderRoster(stageId, items);
         }
     }
 }

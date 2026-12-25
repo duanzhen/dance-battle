@@ -16,12 +16,12 @@ import com.dance.street.game.domain.vo.RefereeMatchVo.RefereeMatchInfo;
 import com.dance.street.game.domain.vo.RefereeMatchVo.RefereeParticipantInfo;
 import com.dance.street.game.domain.vo.RefereeMatchVo.RefereeRoundInfo;
 import com.dance.street.game.domain.vo.RefereeMatchVo.RefereeStageInfo;
-import com.dance.street.game.engine.common.RuleConfigHolder;
-import com.dance.street.game.engine.common.RuleConfigParser;
-import com.dance.street.game.engine.common.ScorePublishState;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.MatchFormat;
-import com.dance.street.game.engine.common.enums.StageModeEnum;
+import com.dance.street.game.common.RuleConfigHolder;
+import com.dance.street.game.common.RuleConfigParser;
+import com.dance.street.game.common.ScorePublishState;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.MatchFormat;
+import com.dance.street.game.common.enums.StageModeEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -30,12 +30,11 @@ import com.dance.street.game.mapper.TMatchRoundMapper;
 import com.dance.street.game.mapper.TRoundScoreMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TRefereeStageMapper;
+import com.dance.street.game.match.MatchExecutionService;
 import com.dance.street.game.service.IRefereeMatchService;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITRefereeStageService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.impl.settle.AuditionAdvanceInfoSupport;
-import com.dance.street.game.service.impl.flow.MatchRoundLocator;
+import com.dance.street.game.stage.AbstractStage;
+import com.dance.street.game.stage.audition.AuditionStage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.exception.ServiceException;
@@ -74,10 +73,10 @@ public class RefereeMatchServiceImpl implements IRefereeMatchService {
     private final TRoundScoreMapper roundScoreMapper;
     private final TMatchRefereeMapper matchRefereeMapper;
     private final TRefereeStageMapper refereeStageMapper;
-    private final ITMatchResultService matchResultService;
+    private final MatchExecutionService matchResultService;
     private final ITRefereeStageService refereeStageService;
     /** 海选晋级人数展示口径(与结算同一套) */
-    private final AuditionAdvanceInfoSupport auditionAdvanceInfoSupport;
+    private final AuditionStage auditionStage;
 
     @Override
     public RefereeMatchVo myMatch(Long tournamentId, Long refereeId, String refereeName,
@@ -239,7 +238,7 @@ public class RefereeMatchServiceImpl implements IRefereeMatchService {
             vo.setSeriesRightWins(rightWins);
             vo.setSeriesWinnerSide(leftWins >= matchFormat.requiredWins() ? "LEFT"
                 : rightWins >= matchFormat.requiredWins() ? "RIGHT" : null);
-            TMatchRound currentRound = MatchRoundLocator.pickCurrent(
+            TMatchRound currentRound = AbstractStage.pickCurrentRound(
                 rounds, match == null ? null : match.getStatus());
             vo.setCurrentRoundGaming(currentRound != null
                 && StageConstants.MATCH_GAMING.equals(currentRound.getStatus()));
@@ -248,10 +247,10 @@ public class RefereeMatchServiceImpl implements IRefereeMatchService {
         }
         // 海选:裁判端要显示「本场晋级几人 / 本赛段共晋级几人」(加赛显示本次加赛争几个名额)
         if (isAuditionStage) {
-            vo.setStageAdvanceCount(auditionAdvanceInfoSupport.stageAdvanceCount(stage));
+            vo.setStageAdvanceCount(auditionStage.stageAdvanceCount(stage));
             if (match != null) {
-                vo.setAdvanceCount(auditionAdvanceInfoSupport.matchAdvanceCount(stage, match));
-                vo.setTiebreakerRound(auditionAdvanceInfoSupport.tiebreakerRoundName(match));
+                vo.setAdvanceCount(auditionStage.matchAdvanceCount(stage, match));
+                vo.setTiebreakerRound(auditionStage.tiebreakerRoundName(match));
             }
         }
 
@@ -422,7 +421,7 @@ public class RefereeMatchServiceImpl implements IRefereeMatchService {
         // 海选/排名赛逐选手轮次无平局语义,取第一轮作为展示轮
         TMatchRound currentRound = rounds.isEmpty() ? null
             : perCompetitorStage ? rounds.get(0)
-            : MatchRoundLocator.pickCurrent(rounds, match == null ? null : match.getStatus());
+            : AbstractStage.pickCurrentRound(rounds, match == null ? null : match.getStatus());
         if (currentRound != null) {
             RefereeRoundInfo roundInfo = new RefereeRoundInfo();
             roundInfo.setId(currentRound.getId());

@@ -11,19 +11,18 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TMatchVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.MatchFormat;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.MatchFormat;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TMatchRoundMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITMatchService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -83,11 +82,9 @@ class KnockoutMatchFormatOverrideTest {
     @Autowired
     private TCompetitorMapper competitorMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
-    @Autowired
-    private ITMatchResultService matchResultService;
+    private MatchExecutionService matchResultService;
     @Autowired
     private ITMatchService matchService;
 
@@ -158,7 +155,7 @@ class KnockoutMatchFormatOverrideTest {
         TStageVo stage = newKnockoutStage(tid, stageName, 2, 1, stageFormat);
         insertPending(tid, stage.getId(), "选手A", "1", 1);
         insertPending(tid, stage.getId(), "选手B", "2", 2);
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         return matchesOf(stage.getId()).get(0);
     }
 

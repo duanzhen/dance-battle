@@ -11,17 +11,18 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.AuditionResultVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dhatim.fastexcel.reader.ReadableWorkbook;
 import org.dhatim.fastexcel.reader.Row;
 import org.dhatim.fastexcel.reader.Sheet;
@@ -50,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 海选结果的查询口径与 Excel 导出。
  *
  * <p>这两条路径此前完全没有测试(裁判端看成绩、导播台导出成绩都在用),
- * 搬进 {@code AuditionResultService} 时补上。重点验证两条口径:</p>
+ * 搬进 {@code AuditionStage} 时补上。重点验证两条口径:</p>
  * <ul>
  *   <li>二海分数只用于同分先后,<b>不进入主表总分</b>(现场最容易算错的一处);</li>
  *   <li>多圈导出带「圈」列,加赛另起一张 sheet 且不重名。</li>
@@ -85,10 +86,11 @@ class AuditionResultQueryExportTest {
     @Autowired private TMatchMapper matchMapper;
     @Autowired private TStageMapper stageMapper;
     @Autowired private TMatchParticipantMapper participantMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
-    @Autowired private com.dance.street.game.service.impl.stage.AuditionResultService auditionResultService;
+    @Autowired private StageService stageService;
+    @Autowired private AuditionStage auditionCircleService;
+    @Autowired private StageCheckInService perCompetitorCheckInService;
+    @Autowired private MatchExecutionService matchResultService;
+    @Autowired private com.dance.street.game.stage.audition.AuditionStage auditionResultService;
 
     /** 二海分数只用于决出先后,不得计入主表总分;加赛明细要能被查询到。 */
     @Test
@@ -196,7 +198,7 @@ class AuditionResultQueryExportTest {
             "[[\"" + refA + "\",\"" + refB + "\",\"" + refC + "\"]]");
         TMatch circle = circleMatches(stage.getId()).get(0);
         checkIn(tid, stage, circle.getId(), 2);
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         scoreAll(circle.getId(), refA, List.of("8", "1"));
         scoreAll(circle.getId(), refB, List.of("7", "2"));
         scoreAll(circle.getId(), refC, List.of("6", "3"));
@@ -238,18 +240,18 @@ class AuditionResultQueryExportTest {
 
         checkIn(tid, stage, circles.get(0).getId(), 4);
         checkIn(tid, stage, circles.get(1).getId(), 4);
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         // 圈1:90 / 80 / 80 / 60 → 晋级线(第 2 名)并列 → 二海;圈2 干净
         scoreAll(circles.get(0).getId(), refA, List.of("90", "80", "80", "60"));
         scoreAll(circles.get(1).getId(), refB, List.of("90", "85", "70", "60"));
-        assertTrue(lifecycleService.completeStage(stage.getId()).getTiebreaker(),
+        assertTrue(stageService.completeStage(stage.getId()).getTiebreaker(),
             "圈1 晋级线同分应产生二海");
 
         // 二海:2 号 9 分胜出
         TMatch tiebreak = tiebreakersOf(stage.getId()).get(0);
         scoreAll(tiebreak.getId(), refA, List.of("9", "7"));
-        assertTrue(lifecycleService.completeStage(stage.getId()).getCompleted(), "二海判完应能结算");
+        assertTrue(stageService.completeStage(stage.getId()).getCompleted(), "二海判完应能结算");
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
         return new Fixture(tid, stage.getId());
     }
@@ -283,7 +285,7 @@ class AuditionResultQueryExportTest {
             + "\"circleAdvanceCounts\":" + quotaJson
             + ",\"circleRefereeIds\":" + circleRefereeIdsJson + "}");
         TStageVo stage = stageService.insertByBo(bo);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         return stage;
     }
 
@@ -300,7 +302,7 @@ class AuditionResultQueryExportTest {
             c.setNumber(String.valueOf(base + i));
             c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
             competitorMapper.insert(c);
-            lifecycleService.appendStageCompetitor(stage.getId(), c.getId(), matchId);
+            perCompetitorCheckInService.appendStageCompetitor(stage.getId(), c.getId(), matchId);
         }
     }
 

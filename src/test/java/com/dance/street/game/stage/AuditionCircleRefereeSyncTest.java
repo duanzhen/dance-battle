@@ -9,12 +9,12 @@ import com.dance.street.game.domain.bo.StageRefereeBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageConfigBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TRefereeStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
 import com.dance.street.game.service.ITRefereeStageService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,7 +57,7 @@ class AuditionCircleRefereeSyncTest {
     @Autowired private TRefereeMapper refereeMapper;
     @Autowired private TRefereeStageMapper refereeStageMapper;
     @Autowired private ITRefereeStageService refereeStageService;
-    @Autowired private ITStageService stageService;
+    @Autowired private StageService stageService;
 
     @Test
     void auditionStageRefereesFollowCircleConfig() {

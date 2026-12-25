@@ -9,24 +9,21 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.StageCompleteVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
-import com.dance.street.game.engine.common.enums.StageModeEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.enums.StageModeEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
-import com.dance.street.game.service.impl.stage.ArenaStageService;
-import com.dance.street.game.service.impl.stage.AuditionMode;
-import com.dance.street.game.service.impl.stage.FreeMatchStageService;
-import com.dance.street.game.service.impl.stage.KnockoutMode;
-import com.dance.street.game.service.impl.stage.RankMode;
-import com.dance.street.game.service.impl.stage.StageMode;
-import com.dance.street.game.service.impl.stage.StageModes;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.arena.ArenaStage;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.freematch.FreeMatchStage;
+import com.dance.street.game.stage.knockout.KnockoutStage;
+import com.dance.street.game.stage.rank.RankStage;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,8 +78,6 @@ class StageSettlementStrategyTest {
     }
 
     @Autowired
-    private StageModes stageModes;
-    @Autowired
     private TTournamentMapper tournamentMapper;
     @Autowired
     private TStageMapper stageMapper;
@@ -93,22 +88,20 @@ class StageSettlementStrategyTest {
     @Autowired
     private TCompetitorMapper competitorMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
-    @Autowired
-    private ITMatchResultService matchResultService;
+    private MatchExecutionService matchResultService;
 
     /**
-     * 每个 {@link StageModeEnum} 都能解析出 Mode。
+     * 每个 {@link StageModeEnum} 都能解析出 Handler。
      * 新增赛制却忘了加实现时,这条会先红,而不是线上点「完成赛段」才报错。
      */
     @Test
     void everyStageModeHasHandlerWithSettle() {
-        List<String> uncovered = stageModes.uncoveredModes();
-        assertTrue(uncovered.isEmpty(), "以下赛制没有 StageMode: " + uncovered);
+        List<String> uncovered = stageService.uncoveredModes();
+        assertTrue(uncovered.isEmpty(), "以下赛制没有 StageModeHandler: " + uncovered);
         for (StageModeEnum mode : StageModeEnum.values()) {
-            StageMode impl = stageModes.of(mode.getCode());
+            AbstractStage impl = stageService.stageOf(mode.getCode());
             assertNotNull(impl, "赛制 " + mode.getCode() + " 无实现");
             assertEquals(mode, impl.mode());
         }
@@ -117,11 +110,11 @@ class StageSettlementStrategyTest {
     /** 分派正确性:每种赛制落到预期实现。 */
     @Test
     void registryDispatchesToExpectedHandler() {
-        assertInstanceOf(AuditionMode.class, stageModes.of(StageModeEnum.AUDITION.getCode()));
-        assertInstanceOf(RankMode.class, stageModes.of(StageModeEnum.RANK.getCode()));
-        assertInstanceOf(ArenaStageService.class, stageModes.of(StageModeEnum.ARENA.getCode()));
-        assertInstanceOf(KnockoutMode.class, stageModes.of(StageModeEnum.KNOCKOUT.getCode()));
-        assertInstanceOf(FreeMatchStageService.class, stageModes.of(StageModeEnum.FREE_MATCH.getCode()));
+        assertInstanceOf(AuditionStage.class, stageService.stageOf(StageModeEnum.AUDITION.getCode()));
+        assertInstanceOf(RankStage.class, stageService.stageOf(StageModeEnum.RANK.getCode()));
+        assertInstanceOf(ArenaStage.class, stageService.stageOf(StageModeEnum.ARENA.getCode()));
+        assertInstanceOf(KnockoutStage.class, stageService.stageOf(StageModeEnum.KNOCKOUT.getCode()));
+        assertInstanceOf(FreeMatchStage.class, stageService.stageOf(StageModeEnum.FREE_MATCH.getCode()));
     }
 
     /**
@@ -135,11 +128,11 @@ class StageSettlementStrategyTest {
         insertPending(tid, stage.getId(), "选手A", "1", 1);
         insertPending(tid, stage.getId(), "选手B", "2", 2);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
 
         // 一场未打就点「完成赛段」:过去这里抛 ServiceException
-        StageCompleteVo early = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo early = stageService.completeStage(stage.getId());
         assertFalse(early.getCompleted(), "场次未打完不应算完成");
         assertEquals(StageConstants.STAGE_GAMING, early.getStatus());
         assertNotNull(early.getMessage(), "未完成时必须给出可展示的原因");
@@ -150,7 +143,7 @@ class StageSettlementStrategyTest {
 
         finishByDirector(matchesOf(stage.getId()).get(0).getId());
 
-        StageCompleteVo done = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo done = stageService.completeStage(stage.getId());
         assertTrue(done.getCompleted());
         assertEquals(StageConstants.STAGE_SETTLED, done.getStatus());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
@@ -167,10 +160,10 @@ class StageSettlementStrategyTest {
         for (int i = 1; i <= 4; i++) {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         // 一场都没打分就点完成
-        StageCompleteVo vo = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo vo = stageService.completeStage(stage.getId());
         assertFalse(vo.getCompleted(), "选手未打分不应算完成");
         assertEquals(StageConstants.STAGE_GAMING, vo.getStatus());
         assertNotNull(vo.getMessage());
@@ -195,7 +188,7 @@ class StageSettlementStrategyTest {
         for (int i = 1; i <= 4; i++) {
             insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i);
         }
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
 
         // 开赛会自动开第一场;把它置回待开始 → 进行中 0 场、已结算 0 场
         Long matchId = matchesOf(stage.getId()).get(0).getId();
@@ -204,7 +197,7 @@ class StageSettlementStrategyTest {
         back.setStatus(StageConstants.MATCH_PENDING);
         matchMapper.updateById(back);
 
-        StageCompleteVo vo = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo vo = stageService.completeStage(stage.getId());
         assertFalse(vo.getCompleted(), "一场没打完不应算完成");
         assertNotNull(vo.getMessage());
         assertTrue(vo.getMessage().contains("尚未进行任何对决"),

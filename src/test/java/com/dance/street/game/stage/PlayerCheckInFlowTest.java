@@ -14,7 +14,7 @@ import com.dance.street.game.domain.bo.CheckInEditBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TPlayerVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TCompetitorMemberMapper;
 import com.dance.street.game.mapper.TMatchMapper;
@@ -24,8 +24,8 @@ import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
 import com.dance.street.game.service.ITPlayerService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,9 +86,9 @@ class PlayerCheckInFlowTest {
     @Autowired
     private TPlayerMapper playerMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private AuditionStage auditionCircleService;
     @Autowired
     private ITPlayerService playerService;
 
@@ -121,7 +121,7 @@ class PlayerCheckInFlowTest {
         bo.setRuleConfig("{\"mode\":\"AUDITION\",\"circles\":" + circles + ",\"advanceCount\":"
             + circles + ",\"maxScore\":100,\"circleAdvanceCounts\":" + quotas + "}");
         TStageVo stage = stageService.insertByBo(bo);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         return stage;
     }
 
@@ -368,7 +368,7 @@ class PlayerCheckInFlowTest {
         Long playerId = newPlayer(tid, "张三");
         playerService.checkIn(checkInBo(playerId, "CREATE", "1", circle));
         bindRefereeToCircles(tid, stage.getId());
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage.getId()).getStatus());
 
         CheckInEditBo edit = new CheckInEditBo();

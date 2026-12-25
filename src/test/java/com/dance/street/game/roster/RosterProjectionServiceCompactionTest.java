@@ -1,8 +1,8 @@
 package com.dance.street.game.roster;
 
 import com.dance.street.game.domain.TCompetitor;
-import com.dance.street.game.service.impl.roster.RosterProjectionService;
-import com.dance.street.game.service.impl.roster.RosterProjectionService.AssembledRow;
+import com.dance.street.game.roster.RosterProjector;
+import com.dance.street.game.roster.RosterProjector.AssembledRow;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
- * 出口压紧表征:算法与名单装配投影同属 {@link RosterProjectionService}。
+ * 出口压紧表征:算法与名单装配投影同属 {@link RosterProjector}。
  * 9..24 → 目标座 1..16;中间空洞保留;不改写来源 final_rank。
  * 端到端(含 shouldCompact 与重建)见 {@link MergePreAdvanceSeatTest}。
  */
@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class RosterProjectionServiceCompactionTest {
 
     @Autowired
-    private RosterProjectionService projectionService;
+    private RosterProjector projectionService;
 
     @Test
     void compactShiftsNineToTwentyFourOntoOneThroughSixteen() {

@@ -8,14 +8,14 @@ import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageConfigBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TCompetitorMemberMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageService;
-import com.dance.street.game.service.impl.roster.RosterConfirmationService;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -65,8 +65,8 @@ class CompetitorSourceUniqueTest {
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TCompetitorMemberMapper memberMapper;
     @Autowired private TStageMapper stageMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private RosterConfirmationService rosterConfirmationService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterConfirmationService;
 
     @Test
     void databaseRejectsSecondCompetitorForSameSourceButAllowsNullSource() {
@@ -118,12 +118,12 @@ class CompetitorSourceUniqueTest {
 
     @Test
     void duplicateDetectionRecognisesSpringAndSqliteStyleErrors() {
-        assertTrue(RosterConfirmationService.isDuplicateKey(new DuplicateKeyException("x")));
-        assertTrue(RosterConfirmationService.isDuplicateKey(new RuntimeException("wrap",
+        assertTrue(StageRosterService.isDuplicateKey(new DuplicateKeyException("x")));
+        assertTrue(StageRosterService.isDuplicateKey(new RuntimeException("wrap",
             new java.sql.SQLException("[SQLITE_CONSTRAINT_UNIQUE] UNIQUE constraint failed: t_competitor.stage_id"))));
-        assertTrue(RosterConfirmationService.isDuplicateKey(new RuntimeException("wrap",
+        assertTrue(StageRosterService.isDuplicateKey(new RuntimeException("wrap",
             new java.sql.SQLException("Duplicate entry '1-2' for key 'uk'", "23000", 1062))));
-        org.junit.jupiter.api.Assertions.assertFalse(RosterConfirmationService.isDuplicateKey(new RuntimeException("other")));
+        org.junit.jupiter.api.Assertions.assertFalse(StageRosterService.isDuplicateKey(new RuntimeException("other")));
     }
 
     @Test

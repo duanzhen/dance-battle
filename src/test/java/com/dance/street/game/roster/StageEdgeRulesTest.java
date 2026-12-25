@@ -6,12 +6,11 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterBo;
 import com.dance.street.game.domain.bo.TStageRosterGroupBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -58,8 +57,9 @@ class StageEdgeRulesTest {
 
     @Autowired private TTournamentMapper tournamentMapper;
     @Autowired private TStageMapper stageMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterGroupService;
+    @Autowired private StageRosterService rosterGroupStore;
 
     /** a→b→c 全是自动边,删 b:c 的来源改挂成 a(原地改),b 的出边删除。 */
     @Test
@@ -68,17 +68,17 @@ class StageEdgeRulesTest {
         TStageVo a = newStage(tid, "A", null);
         TStageVo b = newStage(tid, "B", a.getId());
         TStageVo c = newStage(tid, "C", b.getId());
-        assertEquals(a.getId(), rosterService.groupsOfStage(b.getId()).get(0).getSourceStageId());
-        assertEquals(b.getId(), rosterService.groupsOfStage(c.getId()).get(0).getSourceStageId());
+        assertEquals(a.getId(), rosterGroupStore.groupsOfStage(b.getId()).get(0).getSourceStageId());
+        assertEquals(b.getId(), rosterGroupStore.groupsOfStage(c.getId()).get(0).getSourceStageId());
 
         stageService.deleteWithValidByIds(List.of(b.getId()), true);
 
-        List<TStageRosterGroupBo> cGroups = rosterService.groupsOfStage(c.getId());
+        List<TStageRosterGroupBo> cGroups = rosterGroupStore.groupsOfStage(c.getId());
         assertEquals(1, cGroups.size(), "c 应只剩一条来源");
         assertEquals(a.getId(), cGroups.get(0).getSourceStageId(),
             "被删段 b 的入边(a→b)应原地改挂到后继 c → a→c");
         assertEquals(Integer.valueOf(1), cGroups.get(0).getGenerated(), "改挂后仍是自动边");
-        assertTrue(rosterService.listBySource(b.getId()).isEmpty(), "被删段 b 的出边应删除");
+        assertTrue(rosterGroupService.listBySource(b.getId()).isEmpty(), "被删段 b 的出边应删除");
     }
 
     /** 含自定义(固定)边的赛段不允许直接删除。 */
@@ -95,7 +95,7 @@ class StageEdgeRulesTest {
         g.setFillMode("AUTO");
         g.setQuota(0);
         bo.setGroups(List.of(g));
-        rosterService.addGroups(b.getId(), bo);
+        rosterGroupService.addGroups(b.getId(), bo);
 
         assertThrows(ServiceException.class,
             () -> stageService.deleteWithValidByIds(List.of(b.getId()), true),
@@ -115,12 +115,12 @@ class StageEdgeRulesTest {
         custom.setFillMode("AUTO");
         custom.setQuota(0);
         bo.setGroups(List.of(custom));
-        rosterService.addGroups(b.getId(), bo);
+        rosterGroupService.addGroups(b.getId(), bo);
 
         assertTrue(stageService.deleteWithValidByIds(List.of(a.getId()), true));
         assertNull(stageMapper.selectById(a.getId()));
-        assertTrue(rosterService.listBySource(a.getId()).isEmpty(), "链首出口应随赛段删除");
-        List<TStageRosterGroupBo> successorGroups = rosterService.groupsOfStage(b.getId());
+        assertTrue(rosterGroupService.listBySource(a.getId()).isEmpty(), "链首出口应随赛段删除");
+        List<TStageRosterGroupBo> successorGroups = rosterGroupStore.groupsOfStage(b.getId());
         assertEquals(1, successorGroups.size());
         assertNull(successorGroups.getFirst().getSourceStageId(), "新链首应恢复为签到来源");
     }
@@ -143,11 +143,11 @@ class StageEdgeRulesTest {
         g.setFillMode("AUTO");
         g.setQuota(0);
         bo.setGroups(List.of(g));
-        assertThrows(ServiceException.class, () -> rosterService.addGroups(b.getId(), bo),
+        assertThrows(ServiceException.class, () -> rosterGroupService.addGroups(b.getId(), bo),
             "来源段已结束,不能再给它加出口");
 
-        Long defaultGroupId = rosterService.groupsOfStage(b.getId()).get(0).getId();
-        assertThrows(ServiceException.class, () -> rosterService.removeGroup(b.getId(), defaultGroupId),
+        Long defaultGroupId = rosterGroupStore.groupsOfStage(b.getId()).get(0).getId();
+        assertThrows(ServiceException.class, () -> rosterGroupService.removeGroup(b.getId(), defaultGroupId),
             "来源段已结束,不能删它的出口");
     }
 
@@ -161,7 +161,7 @@ class StageEdgeRulesTest {
             "{\"mode\":\"AUDITION\",\"circles\":2,\"advanceCount\":6,\"circleAdvanceCounts\":[3,3]}");
         TStageVo target = newStage(tid, "16强", "KNOCKOUT", 6L, 3L, audition.getId(), null);
 
-        List<TStageRosterGroupBo> groups = rosterService.groupsOfStage(target.getId());
+        List<TStageRosterGroupBo> groups = rosterGroupStore.groupsOfStage(target.getId());
         assertEquals(2, groups.size(), "两圈海选应生成两条按圈边");
         assertTrue(groups.stream().allMatch(g -> Integer.valueOf(0).equals(g.getGenerated())),
             "海选按圈边是固定边(generated=0)");
@@ -174,7 +174,7 @@ class StageEdgeRulesTest {
         // 未配圈的海选:按 1 圈 ZONE-1 生成固定边
         TStageVo audition2 = newStage(tid, "海选2", "AUDITION", 0L, 4L, target.getId(), null);
         TStageVo target2 = newStage(tid, "32强", "KNOCKOUT", 4L, 2L, audition2.getId(), null);
-        List<TStageRosterGroupBo> groups2 = rosterService.groupsOfStage(target2.getId());
+        List<TStageRosterGroupBo> groups2 = rosterGroupStore.groupsOfStage(target2.getId());
         assertEquals(1, groups2.size(), "未配圈时按 1 圈生成");
         assertEquals("ZONE-1", groups2.get(0).getZone());
         assertEquals(Integer.valueOf(0), groups2.get(0).getGenerated());

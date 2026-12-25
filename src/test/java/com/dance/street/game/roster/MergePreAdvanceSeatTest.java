@@ -20,17 +20,15 @@ import com.dance.street.game.domain.vo.TStageVo;
 import com.dance.street.game.domain.vo.RosterPreviewItemVo;
 import com.dance.street.game.domain.vo.RosterPreviewVo;
 import com.dance.street.game.domain.vo.StageParticipantsVo;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -89,10 +87,14 @@ class MergePreAdvanceSeatTest {
     @Autowired private TMatchMapper matchMapper;
     @Autowired private com.dance.street.game.mapper.TStageMapper stageMapper;
     @Autowired private TMatchParticipantMapper participantMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private MatchExecutionService matchResultService;
+    @Autowired private StageRosterService rosterGroupService;
+    @Autowired private StageRosterService rosterGroupStore;
+    @Autowired private StageRosterService rosterEntryStore;
+    @Autowired private StageRosterService rosterOverrideService;
+    @Autowired private StageRosterService rosterConfirmationService;
+    @Autowired private StageRosterService rosterViewService;
 
     /**
      * 多入口汇合:人不自动排座,全部进待落位区;未落位不能确认名单;拖到座位后正常装配。
@@ -130,22 +132,22 @@ class MergePreAdvanceSeatTest {
             "两个胜者都不能丢,实际=" + holding);
 
         // 大屏「参赛选手」控件:没物化时读中间态,未落位的人也要在返回里
-        StageParticipantsVo pre = rosterService.listStageParticipants(finals.getId());
+        StageParticipantsVo pre = rosterViewService.listStageParticipants(finals.getId());
         assertEquals("ROSTER", pre.getSource(), "未确认名单应读中间态");
         assertEquals(2, pre.getItems().size(), "参赛选手应包含还没落位的人");
         assertEquals(2, pre.getHoldingCount());
         assertTrue(pre.getItems().stream().allMatch(i -> Boolean.TRUE.equals(i.getHolding())));
 
         // 来源全部结算,名单就绪;没落位之前不能确认
-        lifecycleService.completeStage(semiA.getId());
-        lifecycleService.completeStage(semiB.getId());
-        assertEquals(Boolean.TRUE, rosterService.previewAssembled(finals.getId()).getReady(),
+        stageService.completeStage(semiA.getId());
+        stageService.completeStage(semiB.getId());
+        assertEquals(Boolean.TRUE, rosterViewService.previewAssembled(finals.getId()).getReady(),
             "两条来源都结算后名单就绪");
-        assertThrows(ServiceException.class, () -> rosterService.applyRoster(finals.getId(), null),
+        assertThrows(ServiceException.class, () -> rosterConfirmationService.applyRoster(finals.getId()),
             "还有人没落位,不能确认名单");
 
         // 导播把两人拖到 1、2 号座位
-        List<TStageRosterEntry> rows = rosterService.entriesOf(finals.getId()).stream()
+        List<TStageRosterEntry> rows = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .toList();
         List<TStageRosterOrderBo.Item> items = new ArrayList<>();
@@ -155,15 +157,15 @@ class MergePreAdvanceSeatTest {
             it.setSeedRank((long) (i + 1));
             items.add(it);
         }
-        rosterService.reorderRoster(finals.getId(), items);
+        rosterOverrideService.reorderRoster(finals.getId(), items);
         assertEquals(2, seatedSlots(finals.getId()).size(), "拖动后两人各占一个座位");
         assertTrue(holdingCompetitorIds(finals.getId()).isEmpty(), "待落位区应清空");
 
         // 落位完成才能确认进下一赛段
-        assertEquals(2, rosterService.applyRoster(finals.getId(), null));
+        assertEquals(2, rosterConfirmationService.applyRoster(finals.getId()));
 
         // 物化后切换成真实参赛选手(有座位号、不再是待落位)
-        StageParticipantsVo post = rosterService.listStageParticipants(finals.getId());
+        StageParticipantsVo post = rosterViewService.listStageParticipants(finals.getId());
         assertEquals("COMPETITOR", post.getSource(), "确认名单后应读真实参赛方");
         assertEquals(2, post.getItems().size());
         assertEquals(0, post.getHoldingCount());
@@ -194,8 +196,8 @@ class MergePreAdvanceSeatTest {
         matchResultService.startMatch(matchesOf(semiB.getId()).get(0).getId());
         Long winnerA = submitLeftWin(matchesOf(semiA.getId()).get(0));
         Long winnerB = submitLeftWin(matchesOf(semiB.getId()).get(0));
-        lifecycleService.completeStage(semiA.getId());
-        lifecycleService.completeStage(semiB.getId());
+        stageService.completeStage(semiA.getId());
+        stageService.completeStage(semiB.getId());
         assertEquals(2, holdingCompetitorIds(finals.getId()).size(), "两人先在待落座");
 
         // 把 B 钉到 1 号位(该座位此时是空位实体行)
@@ -203,15 +205,15 @@ class MergePreAdvanceSeatTest {
         bo.setOp(RosterConstants.OVERRIDE_SEED);
         bo.setSourceCompetitorId(winnerB);
         bo.setSeedRank(1L);
-        rosterService.addOverride(finals.getId(), bo);
+        rosterOverrideService.addOverride(finals.getId(), bo);
 
         assertEquals(List.of(winnerB),
-            rosterService.entriesOf(finals.getId()).stream()
+            rosterEntryStore.entriesOf(finals.getId()).stream()
                 .filter(e -> Long.valueOf(1L).equals(e.getSlot()))
                 .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
                 .map(TStageRosterEntry::getSourceCompetitorId).toList(),
             "钉座位后 1 号位就是被钉的人");
-        List<Long> slots = rosterService.entriesOf(finals.getId()).stream()
+        List<Long> slots = rosterEntryStore.entriesOf(finals.getId()).stream()
             .map(TStageRosterEntry::getSlot).filter(Objects::nonNull).toList();
         assertEquals(slots.size(), new HashSet<>(slots).size(), "不能出现同一座位两行:" + slots);
         assertEquals(List.of(winnerA), holdingCompetitorIds(finals.getId()),
@@ -237,9 +239,9 @@ class MergePreAdvanceSeatTest {
             matchResultService.startMatch(m.getId());
             submitLeftWin(m);
         }
-        lifecycleService.completeStage(semi.getId());
+        stageService.completeStage(semi.getId());
 
-        List<TStageRosterEntry> seated = rosterService.entriesOf(finals.getId()).stream()
+        List<TStageRosterEntry> seated = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .sorted(Comparator.comparing(TStageRosterEntry::getSlot))
             .toList();
@@ -252,9 +254,9 @@ class MergePreAdvanceSeatTest {
         TStageRosterOrderBo.Item toHolding = new TStageRosterOrderBo.Item();
         toHolding.setOverrideId(seated.get(1).getId());
         toHolding.setHolding(true);
-        rosterService.reorderRoster(finals.getId(), List.of(keep, toHolding));
+        rosterOverrideService.reorderRoster(finals.getId(), List.of(keep, toHolding));
 
-        TStageRosterEntry moved = rosterService.entriesOf(finals.getId()).stream()
+        TStageRosterEntry moved = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> Objects.equals(e.getId(), seated.get(1).getId()))
             .findFirst().orElseThrow();
         assertNull(moved.getSlot(), "拖回待落位区的人不能还占着座位号");
@@ -321,26 +323,26 @@ class MergePreAdvanceSeatTest {
             "多入口汇合不按来源结算锁行");
         assertEquals(Boolean.TRUE, sourcePendingOf(finals.getId(), winnerA),
             "来源未结算仍要标记出来(选手后续可能变化)");
-        rosterService.moveRosterRow(finals.getId(), moveBo(winnerA, 1L));
+        rosterOverrideService.moveRosterRow(finals.getId(), moveBo(winnerA, 1L));
         assertEquals(1L, entryOfSource(finals.getId(), winnerA).getSlot(), "来源未结算也能先排位");
 
         // A 段结算:已经排好的位置不能被重排(此时 B 还在跑、名单整体仍未就绪)
-        lifecycleService.completeStage(semiA.getId());
-        assertFalse(Boolean.TRUE.equals(rosterService.previewAssembled(finals.getId()).getReady()),
+        stageService.completeStage(semiA.getId());
+        assertFalse(Boolean.TRUE.equals(rosterViewService.previewAssembled(finals.getId()).getReady()),
             "B 还没结算,整单尚未就绪");
         assertEquals(1L, entryOfSource(finals.getId(), winnerA).getSlot(), "A 结算后位置要保留");
 
         // B 段同样:先拖到 2 号位,再移出(留可撤销的「移出」标记)
         Long winnerB = submitLeftWin(matchesOf(semiB.getId()).get(0));
         assertEquals(Boolean.TRUE, adjustableOf(finals.getId(), winnerB), "B 未结算也能先排位");
-        rosterService.moveRosterRow(finals.getId(), moveBo(winnerB, 2L));
+        rosterOverrideService.moveRosterRow(finals.getId(), moveBo(winnerB, 2L));
         assertEquals(2L, entryOfSource(finals.getId(), winnerB).getSlot());
         removeOverride(finals.getId(), winnerB);
         assertEquals(StageConstants.SLOT_BYE, entryOfSource(finals.getId(), winnerB).getSlotKind(),
             "来源未结算也能移出(留可撤销标记)");
 
         // B 结算:两条来源都定案,但导播的排位与「移出」都不能被结算重建冲掉
-        lifecycleService.completeStage(semiB.getId());
+        stageService.completeStage(semiB.getId());
         assertEquals(1L, entryOfSource(finals.getId(), winnerA).getSlot(), "结算后 A 的人仍在 1 号位");
         assertEquals(StageConstants.SLOT_BYE, entryOfSource(finals.getId(), winnerB).getSlotKind(),
             "结算不会把「移出」标记放回来");
@@ -364,23 +366,23 @@ class MergePreAdvanceSeatTest {
         initializeAndGenerate(semiA.getId());
         matchResultService.startMatch(matchesOf(semiA.getId()).get(0).getId());
         Long winnerA = submitLeftWin(matchesOf(semiA.getId()).get(0));
-        lifecycleService.completeStage(semiA.getId());
+        stageService.completeStage(semiA.getId());
 
         // 导播把 A 的晋级者拖到 1 号位
-        rosterService.moveRosterRow(finals.getId(), moveBo(winnerA, 1L));
+        rosterOverrideService.moveRosterRow(finals.getId(), moveBo(winnerA, 1L));
         assertEquals(1L, entryOfSource(finals.getId(), winnerA).getSlot());
 
         // 「恢复自动顺序」= 显式重建:人工排位清空,人回到待落位区
-        rosterService.rebuildEntries(finals.getId());
+        rosterEntryStore.rebuildEntries(finals.getId());
         assertNull(entryOfSource(finals.getId(), winnerA).getSlot(),
             "显式重建要丢弃人工排位");
 
         // 再排一次,由来源 B 结算触发对账重建:位置必须保留
-        rosterService.moveRosterRow(finals.getId(), moveBo(winnerA, 1L));
+        rosterOverrideService.moveRosterRow(finals.getId(), moveBo(winnerA, 1L));
         initializeAndGenerate(semiB.getId());
         matchResultService.startMatch(matchesOf(semiB.getId()).get(0).getId());
         submitLeftWin(matchesOf(semiB.getId()).get(0));
-        lifecycleService.completeStage(semiB.getId());
+        stageService.completeStage(semiB.getId());
         assertEquals(1L, entryOfSource(finals.getId(), winnerA).getSlot(),
             "对账重建要保留导播排好的位置");
     }
@@ -403,16 +405,16 @@ class MergePreAdvanceSeatTest {
         matchResultService.startMatch(matchesOf(semiB.getId()).get(0).getId());
         submitLeftWin(matchesOf(semiA.getId()).get(0));
         submitLeftWin(matchesOf(semiB.getId()).get(0));
-        lifecycleService.completeStage(semiA.getId());
-        lifecycleService.completeStage(semiB.getId());
+        stageService.completeStage(semiA.getId());
+        stageService.completeStage(semiB.getId());
 
         TStageRosterOverrideBo g = new TStageRosterOverrideBo();
         g.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         g.setGuestName("待落座外卡");
         g.setPlacement(RosterConstants.PLACEMENT_HOLDING);
-        rosterService.addOverride(finals.getId(), g);
+        rosterOverrideService.addOverride(finals.getId(), g);
 
-        TStageRosterEntry guest = rosterService.entriesOf(finals.getId()).stream()
+        TStageRosterEntry guest = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> "待落座外卡".equals(e.getGuestName()))
             .findFirst().orElse(null);
         assertTrue(guest != null, "应写入外卡行");
@@ -424,8 +426,8 @@ class MergePreAdvanceSeatTest {
         TStageRosterMoveBo mv = new TStageRosterMoveBo();
         mv.setOverrideId(guest.getId());
         mv.setTargetSeed(1L);
-        rosterService.moveRosterRow(finals.getId(), mv);
-        TStageRosterEntry seated = rosterService.entriesOf(finals.getId()).stream()
+        rosterOverrideService.moveRosterRow(finals.getId(), mv);
+        TStageRosterEntry seated = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> Objects.equals(e.getId(), guest.getId())).findFirst().orElse(null);
         assertTrue(seated != null && seated.getSlot() != null, "拖到座位后应有座位号");
         assertEquals(1L, seated.getSlot().longValue());
@@ -453,7 +455,7 @@ class MergePreAdvanceSeatTest {
         matchResultService.startMatch(matchesOf(semiB.getId()).get(0).getId());
         // A 线判完并结算;B 线还在打 -> 来源入边有未结束
         Long winnerA = submitLeftWin(matchesOf(semiA.getId()).get(0));
-        lifecycleService.completeStage(semiA.getId());
+        stageService.completeStage(semiA.getId());
         assertEquals(List.of(winnerA), holdingCompetitorIds(finals.getId()),
             "A 线胜者先在待落座区");
 
@@ -462,9 +464,9 @@ class MergePreAdvanceSeatTest {
         holdingGuest.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         holdingGuest.setGuestName("待落座外卡");
         holdingGuest.setPlacement(RosterConstants.PLACEMENT_HOLDING);
-        rosterService.addOverride(finals.getId(), holdingGuest);
+        rosterOverrideService.addOverride(finals.getId(), holdingGuest);
 
-        TStageRosterEntry guest = rosterService.entriesOf(finals.getId()).stream()
+        TStageRosterEntry guest = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> "待落座外卡".equals(e.getGuestName())).findFirst().orElse(null);
         assertTrue(guest != null, "应写入外卡行");
         assertNull(guest.getSlot(), "加到待落座区不应占座位号");
@@ -478,16 +480,16 @@ class MergePreAdvanceSeatTest {
         pullHolding.setOp(RosterConstants.OVERRIDE_ADD_SOURCE);
         pullHolding.setSourceCompetitorId(someoneB.getId());
         pullHolding.setPlacement(RosterConstants.PLACEMENT_HOLDING);
-        rosterService.addOverride(finals.getId(), pullHolding);
+        rosterOverrideService.addOverride(finals.getId(), pullHolding);
         assertTrue(holdingCompetitorIds(finals.getId()).contains(someoneB.getId()),
             "从没结算来源拉进来的人可先放待落座区");
 
         // 另一条来源结算触发的重建:导播先放进来的行不能被冲掉
         Long winnerB = submitLeftWin(matchesOf(semiB.getId()).get(0));
-        lifecycleService.completeStage(semiB.getId());
+        stageService.completeStage(semiB.getId());
         List<Long> holding = holdingCompetitorIds(finals.getId());
         assertTrue(holding.containsAll(List.of(winnerA, winnerB)), "两条来源的胜者都还在,实际=" + holding);
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .anyMatch(e -> "待落座外卡".equals(e.getGuestName())),
             "重建后外卡仍应在待落座区");
     }
@@ -511,8 +513,8 @@ class MergePreAdvanceSeatTest {
         matchResultService.startMatch(matchesOf(semiB.getId()).get(0).getId());
         Long winnerA = submitLeftWin(matchesOf(semiA.getId()).get(0));
         submitLeftWin(matchesOf(semiB.getId()).get(0));
-        lifecycleService.completeStage(semiA.getId());
-        lifecycleService.completeStage(semiB.getId());
+        stageService.completeStage(semiA.getId());
+        stageService.completeStage(semiB.getId());
 
         assertNull(entryOfSource(finals.getId(), winnerA).getSlot(), "汇合段的人先在待落座区");
         removeOverride(finals.getId(), winnerA);
@@ -522,7 +524,7 @@ class MergePreAdvanceSeatTest {
         add.setSourceCompetitorId(winnerA);
         add.setSeedRank(2L);
         add.setPlacement("REPLACE");
-        rosterService.addOverride(finals.getId(), add);
+        rosterOverrideService.addOverride(finals.getId(), add);
 
         TStageRosterEntry row = entryOfSource(finals.getId(), winnerA);
         assertEquals(2L, row.getSlot().longValue(),
@@ -549,7 +551,7 @@ class MergePreAdvanceSeatTest {
         matchResultService.startMatch(matchesOf(semiA.getId()).get(0).getId());
         submitLeftWin(matchesOf(semiA.getId()).get(0));
         // 只结算 A 线,B 线未完 → 决赛仍有未结算入边
-        lifecycleService.completeStage(semiA.getId());
+        stageService.completeStage(semiA.getId());
 
         // 落到座位:被拒
         TStageRosterOverrideBo seat = new TStageRosterOverrideBo();
@@ -558,7 +560,7 @@ class MergePreAdvanceSeatTest {
         seat.setSeedRank(1L);
         seat.setPlacement("REPLACE");
         ServiceException ex = assertThrows(ServiceException.class,
-            () -> rosterService.addOverride(finals.getId(), seat));
+            () -> rosterOverrideService.addOverride(finals.getId(), seat));
         assertTrue(ex.getMessage().contains("待落座"), "应提示只能加到待落座区,实际:" + ex.getMessage());
 
         // 加到待落座区:放行
@@ -566,8 +568,8 @@ class MergePreAdvanceSeatTest {
         hold.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         hold.setGuestName("待落座外卡");
         hold.setPlacement(RosterConstants.PLACEMENT_HOLDING);
-        rosterService.addOverride(finals.getId(), hold);
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        rosterOverrideService.addOverride(finals.getId(), hold);
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .anyMatch(e -> "待落座外卡".equals(e.getGuestName()) && e.getSlot() == null),
             "待落座外卡应进待落座区");
     }
@@ -590,13 +592,13 @@ class MergePreAdvanceSeatTest {
         matchResultService.startMatch(matchesOf(semiB.getId()).get(0).getId());
         Long winnerA = submitLeftWin(matchesOf(semiA.getId()).get(0));
         Long winnerB = submitLeftWin(matchesOf(semiB.getId()).get(0));
-        lifecycleService.completeStage(semiA.getId());
-        lifecycleService.completeStage(semiB.getId());
+        stageService.completeStage(semiA.getId());
+        stageService.completeStage(semiB.getId());
         return new MergeWinners(finals, winnerA, winnerB);
     }
 
     private void seat(Long stageId, Long sourceCompetitorId, long seed) {
-        rosterService.moveRosterRow(stageId, moveBo(sourceCompetitorId, seed));
+        rosterOverrideService.moveRosterRow(stageId, moveBo(sourceCompetitorId, seed));
     }
 
     /**
@@ -614,9 +616,9 @@ class MergePreAdvanceSeatTest {
         g.setGuestName("替换外卡");
         g.setSeedRank(1L);
         g.setPlacement("REPLACE");
-        rosterService.addOverride(m.finals().getId(), g);
+        rosterOverrideService.addOverride(m.finals().getId(), g);
 
-        TStageRosterEntry guest = rosterService.entriesOf(m.finals().getId()).stream()
+        TStageRosterEntry guest = rosterEntryStore.entriesOf(m.finals().getId()).stream()
             .filter(e -> "替换外卡".equals(e.getGuestName())).findFirst().orElse(null);
         assertTrue(guest != null && guest.getSlot() != null, "新人应有座位");
         assertEquals(1L, guest.getSlot().longValue(), "新人坐进 1 号座位");
@@ -640,9 +642,9 @@ class MergePreAdvanceSeatTest {
         g.setGuestName("顶位外卡");
         g.setSeedRank(1L);
         g.setPlacement(RosterConstants.PLACEMENT_INSERT);
-        rosterService.addOverride(m.finals().getId(), g);
+        rosterOverrideService.addOverride(m.finals().getId(), g);
 
-        TStageRosterEntry guest = rosterService.entriesOf(m.finals().getId()).stream()
+        TStageRosterEntry guest = rosterEntryStore.entriesOf(m.finals().getId()).stream()
             .filter(e -> "顶位外卡".equals(e.getGuestName())).findFirst().orElse(null);
         assertTrue(guest != null && guest.getSlot() != null, "新人应有座位");
         assertEquals(1L, guest.getSlot().longValue(), "新人插到 1 号位");
@@ -674,29 +676,29 @@ class MergePreAdvanceSeatTest {
         matchResultService.startMatch(matchesOf(semiB.getId()).get(0).getId());
         Long winnerA = submitLeftWin(matchesOf(semiA.getId()).get(0));
         Long winnerB = submitLeftWin(matchesOf(semiB.getId()).get(0));
-        lifecycleService.completeStage(semiA.getId());
-        lifecycleService.completeStage(semiB.getId());
+        stageService.completeStage(semiA.getId());
+        stageService.completeStage(semiB.getId());
         assertEquals(2, holdingCompetitorIds(finals.getId()).size(), "汇合赛段两人都先待落位");
 
         // 把 A 移到 1 号座位:返回值就是移动后的最新名单
-        RosterPreviewVo afterMove = rosterService.moveRosterRow(finals.getId(), moveBo(winnerA, 1L));
+        RosterPreviewVo afterMove = rosterOverrideService.moveRosterRow(finals.getId(), moveBo(winnerA, 1L));
         assertEquals(1L, itemOf(afterMove, winnerA).getSeedRank(), "返回的名单里 A 已在 1 号座位");
         assertNull(itemOf(afterMove, winnerB).getSeedRank(), "B 仍在待落位区");
         assertEquals(List.of(1L), seatedSlots(finals.getId()), "落库结果与返回一致");
 
         // B 移到 2 号座位
-        afterMove = rosterService.moveRosterRow(finals.getId(), moveBo(winnerB, 2L));
+        afterMove = rosterOverrideService.moveRosterRow(finals.getId(), moveBo(winnerB, 2L));
         assertEquals(2L, itemOf(afterMove, winnerB).getSeedRank());
         assertTrue(holdingCompetitorIds(finals.getId()).isEmpty(), "两人都落位");
 
         // 把 A 移回待落位区:座位 1 还原成空位行,座位 2 的人不动
-        afterMove = rosterService.moveRosterRow(finals.getId(), moveBo(winnerA, null));
+        afterMove = rosterOverrideService.moveRosterRow(finals.getId(), moveBo(winnerA, null));
         assertNull(itemOf(afterMove, winnerA).getSeedRank(), "A 回到待落位区");
-        assertEquals(List.of(1L, 2L, 3L, 4L), rosterService.entriesOf(finals.getId()).stream()
+        assertEquals(List.of(1L, 2L, 3L, 4L), rosterEntryStore.entriesOf(finals.getId()).stream()
             .map(TStageRosterEntry::getSlot).filter(Objects::nonNull).sorted().toList(),
             "座位按计划人数铺满 1..4,空位照占号");
         assertEquals(List.of(winnerA), holdingCompetitorIds(finals.getId()), "A 回到待落位区");
-        assertEquals(List.of(winnerB), rosterService.entriesOf(finals.getId()).stream()
+        assertEquals(List.of(winnerB), rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .filter(e -> e.getSlot() != null)
             .map(TStageRosterEntry::getSourceCompetitorId).toList(),
@@ -728,10 +730,10 @@ class MergePreAdvanceSeatTest {
         settled.setStatus(StageConstants.STAGE_SETTLED);
         stageMapper.updateById(settled);
 
-        rosterService.rebuildEntries(finals.getId());
+        rosterEntryStore.rebuildEntries(finals.getId());
         assertEquals(List.of(1L, 2L), seatedSlots(finals.getId()), "只坐得下 2 人");
         assertEquals(2, holdingCompetitorIds(finals.getId()).size(), "超出的两人进待落座区");
-        assertEquals(2L, rosterService.entriesOf(finals.getId()).stream()
+        assertEquals(2L, rosterEntryStore.entriesOf(finals.getId()).stream()
             .map(TStageRosterEntry::getSlot).filter(Objects::nonNull).distinct().count(),
             "座位不超出计划规模");
     }
@@ -749,7 +751,7 @@ class MergePreAdvanceSeatTest {
         useSingleRankRangeExit(finals.getId(), audition.getId(), 9, 24);
         setRanksAndSettle(audition.getId(), rank -> rank >= 9 && rank <= 24);
 
-        rosterService.rebuildEntries(finals.getId());
+        rosterEntryStore.rebuildEntries(finals.getId());
         List<Long> seats = seatedSlots(finals.getId());
         assertEquals(16, seats.size(), "16 人都要落座");
         assertEquals(1L, seats.stream().mapToLong(Long::longValue).min().orElse(0));
@@ -776,7 +778,7 @@ class MergePreAdvanceSeatTest {
         useSingleRankRangeExit(finals.getId(), audition.getId(), 1, 8);
         setRanksAndSettle(audition.getId(), rank -> rank <= 8);
 
-        rosterService.rebuildEntries(finals.getId());
+        rosterEntryStore.rebuildEntries(finals.getId());
         assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L),
             seatedSlots(finals.getId()).stream().sorted().toList(), "座位号就是原名次");
         assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L), sourceSlotsOf(finals.getId()));
@@ -793,7 +795,7 @@ class MergePreAdvanceSeatTest {
         useSingleRankRangeExit(finals.getId(), audition.getId(), 1, 24);
         setRanksAndSettle(audition.getId(), rank -> rank == 3 || rank == 4 || rank == 7);
 
-        rosterService.rebuildEntries(finals.getId());
+        rosterEntryStore.rebuildEntries(finals.getId());
         assertEquals(List.of(1L, 2L, 5L), seatedSlots(finals.getId()), "只压掉前面的空档,中间空档保留");
         assertEquals(List.of(3L, 4L, 7L), sourceSlotsOf(finals.getId()));
     }
@@ -813,7 +815,7 @@ class MergePreAdvanceSeatTest {
         useSingleRankRangeExit(finals.getId(), audition.getId(), 9, 24);
         setRanksAndSettle(audition.getId(), rank -> rank == 9 || rank == 10 || rank == 12);
 
-        rosterService.rebuildEntries(finals.getId());
+        rosterEntryStore.rebuildEntries(finals.getId());
 
         // 选手座位 = 头部压紧后的映射,不能压成 1/2/3
         assertEquals(List.of(1L, 2L, 4L), seatedSlots(finals.getId()),
@@ -830,7 +832,7 @@ class MergePreAdvanceSeatTest {
         assertNull(middle.getSourceCompetitorId(), "纯轮空行不带来源选手");
 
         // 计划规模 1..16 每个座位都有实体行;有人座以外全是 BYE
-        List<TStageRosterEntry> allSeated = rosterService.entriesOf(finals.getId()).stream()
+        List<TStageRosterEntry> allSeated = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> e.getSlot() != null)
             .sorted(Comparator.comparingLong(TStageRosterEntry::getSlot))
             .toList();
@@ -862,13 +864,13 @@ class MergePreAdvanceSeatTest {
         TStageRosterBo bo = new TStageRosterBo();
         bo.setSourceStageId(sourceStageId);
         bo.setGroups(List.of(g));
-        rosterService.addGroups(targetStageId, bo);
+        rosterGroupService.addGroups(targetStageId, bo);
         // 海选按圈生成的出口是 generated=0(固定边),不能按 generated 判断,按"不是我加的这条"删
-        for (TStageRosterGroupBo x : rosterService.groupsOfStage(targetStageId)) {
+        for (TStageRosterGroupBo x : rosterGroupStore.groupsOfStage(targetStageId)) {
             boolean mine = x.getZone() == null && Objects.equals(x.getRankStart(), rankStart)
                 && Objects.equals(x.getRankEnd(), rankEnd);
             if (!mine) {
-                rosterService.removeGroup(targetStageId, x.getId());
+                rosterGroupService.removeGroup(targetStageId, x.getId());
             }
         }
     }
@@ -893,7 +895,7 @@ class MergePreAdvanceSeatTest {
 
     /** 已落座行按座位排序后的"来源原名次" */
     private List<Long> sourceSlotsOf(Long stageId) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .sorted(Comparator.comparingLong(e -> e.getSlot() == null ? Long.MAX_VALUE : e.getSlot()))
             .map(TStageRosterEntry::getSourceSlot)
@@ -917,7 +919,7 @@ class MergePreAdvanceSeatTest {
 
     /** 该行现在能不能调整(取自中间态预览的 adjustable 标记) */
     private Boolean adjustableOf(Long stageId, Long sourceCompetitorId) {
-        RosterPreviewVo preview = rosterService.previewAssembled(stageId);
+        RosterPreviewVo preview = rosterViewService.previewAssembled(stageId);
         return preview.getItems().stream()
             .filter(i -> Objects.equals(i.getSourceCompetitorId(), sourceCompetitorId))
             .map(RosterPreviewItemVo::getAdjustable)
@@ -926,7 +928,7 @@ class MergePreAdvanceSeatTest {
 
     /** 该行是否标记「来源还没结算」(取自中间态预览的 sourcePending 标记) */
     private Boolean sourcePendingOf(Long stageId, Long sourceCompetitorId) {
-        RosterPreviewVo preview = rosterService.previewAssembled(stageId);
+        RosterPreviewVo preview = rosterViewService.previewAssembled(stageId);
         return preview.getItems().stream()
             .filter(i -> Objects.equals(i.getSourceCompetitorId(), sourceCompetitorId))
             .map(RosterPreviewItemVo::getSourcePending)
@@ -934,13 +936,13 @@ class MergePreAdvanceSeatTest {
     }
 
     private TStageRosterEntry entryOfSource(Long stageId, Long sourceCompetitorId) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> Objects.equals(e.getSourceCompetitorId(), sourceCompetitorId))
             .findFirst().orElse(null);
     }
 
     private TStageRosterEntry entryAtSlot(Long stageId, Long slot) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> Objects.equals(e.getSlot(), slot))
             .findFirst().orElse(null);
     }
@@ -949,7 +951,7 @@ class MergePreAdvanceSeatTest {
         TStageRosterOverrideBo bo = new TStageRosterOverrideBo();
         bo.setOp(RosterConstants.OVERRIDE_REMOVE);
         bo.setSourceCompetitorId(sourceCompetitorId);
-        rosterService.addOverride(stageId, bo);
+        rosterOverrideService.addOverride(stageId, bo);
     }
 
     /** 判该场为"左槽胜",返回胜者(左槽选手)ID;场次需已开始 */
@@ -972,14 +974,14 @@ class MergePreAdvanceSeatTest {
     }
 
     private List<Long> seatedCompetitorIds(Long stageId) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .map(TStageRosterEntry::getSourceCompetitorId)
             .toList();
     }
 
     private List<Long> seatedSlots(Long stageId) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .map(TStageRosterEntry::getSlot)
             .filter(Objects::nonNull)
@@ -988,7 +990,7 @@ class MergePreAdvanceSeatTest {
 
     /** 待落位区的人(PLAYER 行但没有座位号) */
     private List<Long> holdingCompetitorIds(Long stageId) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .filter(e -> e.getSlot() == null)
             .map(TStageRosterEntry::getSourceCompetitorId)
@@ -997,7 +999,7 @@ class MergePreAdvanceSeatTest {
 
     /** 待落位区的行数(含无来源的外卡,故按行数而不是按来源参赛方统计) */
     private long holdingCompetitorIdsCount(Long stageId) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .filter(e -> e.getSlot() == null)
             .count();
@@ -1023,16 +1025,16 @@ class MergePreAdvanceSeatTest {
         TStageRosterBo bo = new TStageRosterBo();
         bo.setSourceStageId(sourceStageId);
         bo.setGroups(List.of(g));
-        rosterService.addGroups(targetStageId, bo);
+        rosterGroupService.addGroups(targetStageId, bo);
     }
 
     private void initializeAndGenerate(Long stageId) {
         InitializeStageBo init = new InitializeStageBo();
         init.setStageId(stageId);
-        lifecycleService.initialize(init);
+        stageService.initialize(init);
         GenerateMatchesBo gen = new GenerateMatchesBo();
         gen.setStageId(stageId);
-        lifecycleService.generateMatches(gen);
+        stageService.generateMatches(gen);
     }
 
     private Long newTournament(String name) {

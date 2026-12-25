@@ -15,17 +15,16 @@ import com.dance.street.game.domain.bo.TStageRosterOrderBo;
 import com.dance.street.game.domain.vo.RosterPreviewItemVo;
 import com.dance.street.game.domain.vo.RosterPreviewVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,10 +73,12 @@ class KnockoutByeSlotTest {
     @Autowired private TMatchParticipantMapper participantMapper;
     @Autowired private TCompetitorMapper competitorMapper;
     @Autowired private TStageMapper stageMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageRosterService rosterService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
+    @Autowired private StageService stageService;
+    @Autowired private StageRosterService rosterEntryStore;
+    @Autowired private StageRosterService rosterOverrideService;
+    @Autowired private StageRosterService rosterConfirmationService;
+    @Autowired private StageRosterService rosterViewService;
+    @Autowired private MatchExecutionService matchResultService;
 
     /** 每个座位都落行:1 人 + 1 轮空 = 2 行,轮空行 competitor_id 为空且 slot_kind=BYE。 */
     @Test
@@ -152,7 +153,7 @@ class KnockoutByeSlotTest {
             matchResultService.submitResult(bo);
         }
         assertEquals(4, byeRanks.size(), "24 人进 32 签表应有 4 场双方轮空");
-        lifecycleService.completeStage(r32.getId());
+        stageService.completeStage(r32.getId());
 
         List<TCompetitor> advancers = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
             .eq(TCompetitor::getStageId, r32.getId())
@@ -165,7 +166,7 @@ class KnockoutByeSlotTest {
 
         // 下一赛段按来源名次坐位:轮空座位保持空着
         TStageVo r16 = newStage(tid, "16强", 16L, 8L, r32.getId());
-        rosterService.applyRoster(r16.getId(), null);
+        rosterConfirmationService.applyRoster(r16.getId());
         List<TCompetitor> comps16 = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
             .eq(TCompetitor::getStageId, r16.getId()));
         assertEquals(12, comps16.size());
@@ -196,7 +197,7 @@ class KnockoutByeSlotTest {
         java.util.Map<Long, Long> bySeat = new java.util.HashMap<>();
         comps.forEach(c -> bySeat.put(c.getSeedRank(), c.getId()));
 
-        int[] layout = com.dance.street.game.engine.generator.KnockoutGenerator.seedLayout(32);
+        int[] layout = com.dance.street.game.stage.mode.knockout.KnockoutBracketGenerator.seedLayout(32);
         List<TMatch> matches = matchesOf(stage.getId());
         assertEquals(16, matches.size(), "32 签表应为 16 场");
 
@@ -244,7 +245,7 @@ class KnockoutByeSlotTest {
         settle(source.getId());
 
         TStageVo stage = newStage(tid, "swap-target", 32L, 16L, source.getId());
-        List<TStageRosterEntry> before = rosterService.entriesOf(stage.getId());
+        List<TStageRosterEntry> before = rosterEntryStore.entriesOf(stage.getId());
         assertEquals(32, before.size(), "32 个座位各一行(空位也是行)");
         TStageRosterEntry moved = before.stream()
             .filter(e -> Long.valueOf(5L).equals(e.getSlot())).findFirst().orElseThrow();
@@ -261,10 +262,10 @@ class KnockoutByeSlotTest {
                 ? 32L : e.getSlot());
             items.add(it);
         }
-        rosterService.reorderRoster(stage.getId(), items);
+        rosterOverrideService.reorderRoster(stage.getId(), items);
 
         // 座位是中间层的行:其余 23 人原座不动,被拖的人落到轮空座位 32,原座位 5 变成轮空行
-        List<TStageRosterEntry> entries = rosterService.entriesOf(stage.getId());
+        List<TStageRosterEntry> entries = rosterEntryStore.entriesOf(stage.getId());
         assertEquals(32, entries.size(), "座位数不变(空位照旧占号)");
         long untouched = entries.stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
@@ -293,7 +294,7 @@ class KnockoutByeSlotTest {
         upd.setRosterApplied(1L);
         stageMapper.updateById(upd);
 
-        RosterPreviewVo preview = rosterService.previewAssembled(stage.getId());
+        RosterPreviewVo preview = rosterViewService.previewAssembled(stage.getId());
         List<RosterPreviewItemVo> items = preview.getItems();
         assertEquals(24, items.size());
         assertEquals(5L, items.get(0).getSeedRank());
@@ -364,10 +365,10 @@ class KnockoutByeSlotTest {
     private void initializeAndGenerate(Long stageId) {
         InitializeStageBo init = new InitializeStageBo();
         init.setStageId(stageId);
-        lifecycleService.initialize(init);
+        stageService.initialize(init);
         GenerateMatchesBo gen = new GenerateMatchesBo();
         gen.setStageId(stageId);
-        lifecycleService.generateMatches(gen);
+        stageService.generateMatches(gen);
     }
 
     private List<TMatch> matchesOf(Long stageId) {

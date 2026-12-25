@@ -19,9 +19,9 @@ import com.dance.street.game.domain.bo.TStageRosterOverrideBo;
 import com.dance.street.game.domain.vo.RosterPreviewItemVo;
 import com.dance.street.game.domain.vo.TStageRosterVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -29,10 +29,10 @@ import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -94,13 +94,27 @@ class RosterSmokeTest {
     @Autowired
     private javax.sql.DataSource dataSource;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageRosterService rosterService;
+    private StageService stageFlowQueryService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private AuditionStage auditionCircleService;
     @Autowired
-    private ITMatchResultService matchResultService;
+    private StageCheckInService perCompetitorCheckInService;
+    @Autowired
+    private StageRosterService rosterGroupService;
+    @Autowired
+    private StageRosterService rosterGroupStore;
+    @Autowired
+    private StageRosterService rosterEntryStore;
+    @Autowired
+    private StageRosterService rosterOverrideService;
+    @Autowired
+    private StageRosterService rosterConfirmationService;
+    @Autowired
+    private StageRosterService rosterViewService;
+    @Autowired
+    private MatchExecutionService matchResultService;
     @Autowired
     private TMatchMapper matchMapper;
     @Autowired
@@ -127,7 +141,7 @@ class RosterSmokeTest {
         stageMapper.updateById(stage2Rule);
 
         // 1) 建赛段自动合成默认名单(source=stage1, ADVANCE, AUTO)
-        List<TStageRosterVo> rosters = rosterService.listByTarget(stage2.getId());
+        List<TStageRosterVo> rosters = rosterGroupService.listByTarget(stage2.getId());
         assertEquals(1, rosters.size(), "目标赛段应有 1 条默认名单");
         TStageRosterVo roster = rosters.get(0);
         assertEquals(stage1.getId(), roster.getSourceStageId());
@@ -156,7 +170,7 @@ class RosterSmokeTest {
         stageMapper.updateById(settled);
 
         // 3) apply 整单装配
-        int created = rosterService.applyRoster(stage2.getId(), null);
+        int created = rosterConfirmationService.applyRoster(stage2.getId());
         assertEquals(2, created, "应复制 2 名晋级者到目标赛段");
 
         List<TCompetitor> rows = competitorMapper.selectList(
@@ -164,7 +178,7 @@ class RosterSmokeTest {
                 .eq(TCompetitor::getStageId, stage2.getId())
                 .orderByAsc(TCompetitor::getSeedRank));
         assertEquals(2, rows.size());
-        assertEquals(RosterConstants.ROSTER_CONFIRMED, rosterService.listByTarget(stage2.getId()).get(0).getState());
+        assertEquals(RosterConstants.ROSTER_CONFIRMED, rosterGroupService.listByTarget(stage2.getId()).get(0).getState());
         for (TCompetitor row : rows) {
             assertEquals(stage1.getId(), row.getSourceStageId());
             assertEquals(1L, row.getFromRoster().longValue());
@@ -175,34 +189,34 @@ class RosterSmokeTest {
         }
 
         // 4) 幂等:再次 apply 不新增
-        assertEquals(0, rosterService.applyRoster(stage2.getId(), null));
+        assertEquals(0, rosterConfirmationService.applyRoster(stage2.getId()));
         assertEquals(2, competitorMapper.selectCount(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, stage2.getId())));
 
         // 5) 默认来源组不应重复合成
-        rosterService.ensureRosterForStage(stageMapper.selectById(stage2.getId()));
-        assertEquals(1, rosterService.listByTarget(stage2.getId()).get(0).getGroups().size());
+        rosterGroupService.ensureRosterForStage(stageMapper.selectById(stage2.getId()));
+        assertEquals(1, rosterGroupService.listByTarget(stage2.getId()).get(0).getGroups().size());
 
         // 6) reset 语义:删除名单快照行,applied 回退
-        lifecycleService.resetStageToDraft(stage2.getId());
+        stageService.resetStageToDraft(stage2.getId());
         assertEquals(0, competitorMapper.selectCount(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, stage2.getId())));
-        assertEquals(RosterConstants.ROSTER_READY, rosterService.listByTarget(stage2.getId()).get(0).getState());
+        assertEquals(RosterConstants.ROSTER_READY, rosterGroupService.listByTarget(stage2.getId()).get(0).getState());
 
         // 7a) 名单守卫:未确认时开赛被拦
         ServiceException blocked = assertThrows(ServiceException.class,
-            () -> lifecycleService.startStage(stage2.getId()));
+            () -> stageService.startStage(stage2.getId()));
         assertTrue(blocked.getMessage().contains("名单尚未确认"));
 
         // 7b) 写穿路径:导播台「跳过中间态确认」= 只装配本赛段自己的中间层并置 applied
-        assertEquals(2, lifecycleService.confirmStageRoster(stage2.getId()));
+        assertEquals(2, rosterConfirmationService.applyRoster(stage2.getId()));
         List<TCompetitor> advRows = competitorMapper.selectList(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, stage2.getId()));
         assertEquals(2, advRows.size());
-        TStageRosterVo rosterAfter = rosterService.listByTarget(stage2.getId()).get(0);
+        TStageRosterVo rosterAfter = rosterGroupService.listByTarget(stage2.getId()).get(0);
         assertEquals(RosterConstants.ROSTER_CONFIRMED, rosterAfter.getState());
         for (TCompetitor row : advRows) {
             assertEquals(stage1.getId(), row.getSourceStageId());
@@ -210,10 +224,10 @@ class RosterSmokeTest {
             assertEquals(RosterConstants.ENTRY_ADVANCE, row.getEntryTag());
         }
         // 写穿后的行同样满足 apply 幂等
-        assertEquals(0, rosterService.applyRoster(stage2.getId(), null));
+        assertEquals(0, rosterConfirmationService.applyRoster(stage2.getId()));
 
         // 8) 名单守卫放行:名单已确认后 startStage 可正常开赛并生成对阵
-        lifecycleService.startStage(stage2.getId());
+        stageService.startStage(stage2.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(stage2.getId()).getStatus());
     }
 
@@ -237,7 +251,7 @@ class RosterSmokeTest {
         invalid.setSourceStageId(stageB.getId());
         invalid.setResultFilter(OutcomeStatusEnum.ELIMINATED.getCode());
         ServiceException dagBlocked = assertThrows(ServiceException.class,
-            () -> rosterService.addGroups(stageA.getId(), invalid));
+            () -> rosterGroupService.addGroups(stageA.getId(), invalid));
         assertTrue(dagBlocked.getMessage().contains("必须排在"),
             "应拦反向来源,实际: " + dagBlocked.getMessage());
 
@@ -247,9 +261,9 @@ class RosterSmokeTest {
         revive.setResultFilter(OutcomeStatusEnum.ELIMINATED.getCode());
         revive.setFillMode(RosterConstants.FILL_AUTO);
         revive.setQuota(0);
-        rosterService.addGroups(stageB.getId(), revive);
+        rosterGroupService.addGroups(stageB.getId(), revive);
         // 收敛模型:同一目标只有一条名单行,新增来源 = 往 groups 追加组
-        assertEquals(1, rosterService.listByTarget(stageB.getId()).size());
+        assertEquals(1, rosterGroupService.listByTarget(stageB.getId()).size());
 
         // 源赛段:2 名晋级 + 1 名落选
         insertCompetitor(tournament.getId(), stageA.getId(), "晋级A", "1", 1L);
@@ -273,7 +287,7 @@ class RosterSmokeTest {
         stageMapper.updateById(settled);
 
         placeAllHolding(stageB.getId());
-        int created = rosterService.applyRoster(stageB.getId(), null);
+        int created = rosterConfirmationService.applyRoster(stageB.getId());
         assertEquals(3, created);
         List<TCompetitor> rows = competitorMapper.selectList(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
@@ -283,7 +297,7 @@ class RosterSmokeTest {
         long reviveTags = rows.stream().filter(r -> RosterConstants.ENTRY_REVIVE.equals(r.getEntryTag())).count();
         assertEquals(2, advanceTags);
         assertEquals(1, reviveTags);
-        assertTrue(rosterService.listByTarget(stageB.getId()).stream()
+        assertTrue(rosterGroupService.listByTarget(stageB.getId()).stream()
             .allMatch(p -> RosterConstants.ROSTER_CONFIRMED.equals(p.getState())));
     }
 
@@ -305,15 +319,15 @@ class RosterSmokeTest {
         TStageVo finals = createStage(tournament.getId(), "决赛", "KNOCKOUT", 2L, 1L, revive.getId(), KNOCKOUT_FINAL);
 
         // 复活赛不接收主晋级:先在唯一名单行追加 ELIMINATED 来源组,再删默认 ADVANCE 组
-        TStageRosterVo reviveRoster = rosterService.listByTarget(revive.getId()).get(0);
+        TStageRosterVo reviveRoster = rosterGroupService.listByTarget(revive.getId()).get(0);
         TStageRosterBo reviveGroups = new TStageRosterBo();
         reviveGroups.setSourceStageId(pre.getId());
         reviveGroups.setResultFilter(OutcomeStatusEnum.ELIMINATED.getCode());
         reviveGroups.setFillMode(RosterConstants.FILL_AUTO);
         reviveGroups.setQuota(0);
-        rosterService.addGroups(revive.getId(), reviveGroups);
+        rosterGroupService.addGroups(revive.getId(), reviveGroups);
         // 去掉建段自动补的默认衔接边(按行 ID 定位)
-        rosterService.removeGroup(reviveRoster.getId(), defaultGroupIdOf(reviveRoster.getId()));
+        rosterGroupService.removeGroup(reviveRoster.getId(), defaultGroupIdOf(reviveRoster.getId()));
 
         // 决赛先接收"预选晋级直入"来源(跨级来源),之后还会接收复活赛胜者 —— 开赛前配好
         TStageRosterBo directRoster = new TStageRosterBo();
@@ -321,56 +335,56 @@ class RosterSmokeTest {
         directRoster.setResultFilter(OutcomeStatusEnum.ADVANCE.getCode());
         directRoster.setFillMode(RosterConstants.FILL_AUTO);
         directRoster.setQuota(0);
-        rosterService.addGroups(finals.getId(), directRoster);
+        rosterGroupService.addGroups(finals.getId(), directRoster);
 
         // 预选:两名待赛选手 → 开赛 → 判一场 → 完成(产出 1 晋级 + 1 落选)
         insertPendingCompetitor(tournament.getId(), pre.getId(), "正赛A", "1");
         insertPendingCompetitor(tournament.getId(), pre.getId(), "正赛B", "2");
-        lifecycleService.startStage(pre.getId());
+        stageService.startStage(pre.getId());
         finishKnockoutStage(pre.getId());
-        lifecycleService.completeStage(pre.getId());
+        stageService.completeStage(pre.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(pre.getId()).getStatus());
         assertEquals(1, countOutcome(pre.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
         assertEquals(1, countOutcome(pre.getId(), OutcomeStatusEnum.ELIMINATED.getCode()));
 
         // 复活海选:落选者经复活名单进入 → 打分 → 完成
-        assertEquals(1, rosterService.applyRoster(revive.getId(), null), "复活名单应带入 1 名落选者");
+        assertEquals(1, rosterConfirmationService.applyRoster(revive.getId()), "复活名单应带入 1 名落选者");
         List<TCompetitor> reviveRows = competitorMapper.selectList(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, revive.getId()));
         assertEquals(1, reviveRows.size());
         assertEquals(RosterConstants.ENTRY_REVIVE, reviveRows.get(0).getEntryTag());
         // 海选落圈由客户端指定:单圈也是显式配置的一个圈,先把选手落进去再开赛
-        lifecycleService.ensureAuditionCircles(revive.getId());
+        auditionCircleService.ensureCircles(revive.getId());
         List<TMatch> reviveCircle = matchMapper.selectList(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TMatch>lambdaQuery()
                 .eq(TMatch::getStageId, revive.getId()));
         assertEquals(1, reviveCircle.size(), "单圈海选应按配置预建 1 个圈");
-        lifecycleService.appendStageCompetitor(revive.getId(), reviveRows.get(0).getId(),
+        perCompetitorCheckInService.appendStageCompetitor(revive.getId(), reviveRows.get(0).getId(),
             reviveCircle.get(0).getId());
         bindRefereeToCircles(revive);
-        lifecycleService.startStage(revive.getId());
+        stageService.startStage(revive.getId());
         scoreAllAuditionParticipants(revive.getId());
-        assertEquals(StageConstants.STAGE_SETTLED, lifecycleService.completeStage(revive.getId()).getStatus());
+        assertEquals(StageConstants.STAGE_SETTLED, stageService.completeStage(revive.getId()).getStatus());
         assertEquals(1, countOutcome(revive.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
 
         // 决赛:默认名单(复活赛胜者) + 跨级直入来源(预选胜者)整单汇入
         // 决赛是多入口汇合:人先进待落位区,按新规则要先由导播拖到座位上才能确认
         placeAllHolding(finals.getId());
-        assertEquals(2, rosterService.applyRoster(finals.getId(), null), "决赛应汇入 2 名选手");
+        assertEquals(2, rosterConfirmationService.applyRoster(finals.getId()), "决赛应汇入 2 名选手");
         List<TCompetitor> finalRows = competitorMapper.selectList(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, finals.getId()));
         assertEquals(2, finalRows.size());
         assertTrue(finalRows.stream().anyMatch(r -> pre.getId().equals(r.getSourceStageId())));
         assertTrue(finalRows.stream().anyMatch(r -> revive.getId().equals(r.getSourceStageId())));
-        assertTrue(rosterService.listByTarget(finals.getId()).stream()
+        assertTrue(rosterGroupService.listByTarget(finals.getId()).stream()
             .allMatch(p -> RosterConstants.ROSTER_CONFIRMED.equals(p.getState())));
 
         // 决赛开赛 → 判一场 → 完成,全流程闭环
-        lifecycleService.startStage(finals.getId());
+        stageService.startStage(finals.getId());
         finishKnockoutStage(finals.getId());
-        lifecycleService.completeStage(finals.getId());
+        stageService.completeStage(finals.getId());
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(finals.getId()).getStatus());
         assertEquals(1, countOutcome(finals.getId(), OutcomeStatusEnum.ADVANCE.getCode()));
     }
@@ -403,7 +417,7 @@ class RosterSmokeTest {
 
         // 容量为硬约束:3 名候选超出计划 2 人时直接报错,不再静默改源淘汰
         assertThrows(ServiceException.class,
-            () -> rosterService.applyRoster(stage2.getId(), null));
+            () -> rosterConfirmationService.applyRoster(stage2.getId()));
         assertEquals(OutcomeStatusEnum.ADVANCE.getCode(),
             competitorMapper.selectById(c.getId()).getOutcomeStatus());
 
@@ -411,19 +425,19 @@ class RosterSmokeTest {
         TStageRosterOverrideBo removeC = new TStageRosterOverrideBo();
         removeC.setOp(RosterConstants.OVERRIDE_REMOVE);
         removeC.setSourceCompetitorId(c.getId());
-        Long stageId = rosterService.listByTarget(stage2.getId()).get(0).getId();
-        rosterService.addOverride(stageId, removeC);
+        Long stageId = rosterGroupService.listByTarget(stage2.getId()).get(0).getId();
+        rosterOverrideService.addOverride(stageId, removeC);
         TStageRosterOverrideBo seedB = new TStageRosterOverrideBo();
         seedB.setOp(RosterConstants.OVERRIDE_SEED);
         seedB.setSourceCompetitorId(b.getId());
         seedB.setSeedRank(1L);
-        rosterService.addOverride(stageId, seedB);
+        rosterOverrideService.addOverride(stageId, seedB);
         TStageRosterOverrideBo seedA = new TStageRosterOverrideBo();
         seedA.setOp(RosterConstants.OVERRIDE_SEED);
         seedA.setSourceCompetitorId(a.getId());
         seedA.setSeedRank(2L);
-        rosterService.addOverride(stageId, seedA);
-        int created = rosterService.applyRoster(stage2.getId(), null);
+        rosterOverrideService.addOverride(stageId, seedA);
+        int created = rosterConfirmationService.applyRoster(stage2.getId());
         assertEquals(2, created);
         Map<Long, Long> seedOf = new java.util.HashMap<>();
         competitorMapper.selectList(
@@ -438,10 +452,10 @@ class RosterSmokeTest {
         assertEquals(OutcomeStatusEnum.ADVANCE.getCode(),
             competitorMapper.selectById(a.getId()).getOutcomeStatus());
         assertEquals(RosterConstants.ROSTER_CONFIRMED,
-            rosterService.listByTarget(stage2.getId()).get(0).getState());
+            rosterGroupService.listByTarget(stage2.getId()).get(0).getState());
 
         // 已确认后再调返回 0(幂等)
-        assertEquals(0, lifecycleService.confirmStageRoster(stage2.getId()));
+        assertEquals(0, rosterConfirmationService.applyRoster(stage2.getId()));
 
     }
 
@@ -481,7 +495,7 @@ class RosterSmokeTest {
         revive.setResultFilter(OutcomeStatusEnum.ELIMINATED.getCode());
         revive.setFillMode(RosterConstants.FILL_AUTO);
         revive.setQuota(0);
-        rosterService.addGroups(stageB.getId(), revive);
+        rosterGroupService.addGroups(stageB.getId(), revive);
 
         TStage settled = new TStage();
         settled.setId(stageA.getId());
@@ -490,14 +504,14 @@ class RosterSmokeTest {
 
         // 两条入边 → 待落座;落位后预排必须同时含主晋级与复活候选(旧实现只会返回上一赛段 ADVANCE 2 人)
         placeAllHolding(stageB.getId());
-        com.dance.street.game.domain.vo.PreBracketVo pb = stageService.getPreBracket(stageB.getId());
+        com.dance.street.game.domain.vo.PreBracketVo pb = stageFlowQueryService.getPreBracket(stageB.getId());
         assertEquals("PREVIEW", pb.getStatus());
         assertNotNull(pb.getSeededCompetitors());
         assertEquals(3, pb.getSeededCompetitors().size());
         assertTrue(pb.getSeededCompetitors().stream().anyMatch(s -> "复活候选C".equals(s.getName())));
 
         // 出口视角:listBySource 按 groups 扫描,同一名单行的两组成员都应被识别
-        List<TStageRosterVo> bySource = rosterService.listBySource(stageA.getId());
+        List<TStageRosterVo> bySource = rosterGroupService.listBySource(stageA.getId());
         assertEquals(1, bySource.size());
         assertEquals(2, bySource.get(0).getGroups().size());
         assertTrue(bySource.get(0).getGroups().stream()
@@ -517,15 +531,15 @@ class RosterSmokeTest {
         TStageVo b = stageService.insertByBo(
             baseStage(t.getId(), "16强", "KNOCKOUT", 3L, 1L, a.getId()));
 
-        Long gid = rosterService.groupsOfStage(b.getId()).get(0).getId();
+        Long gid = rosterGroupStore.groupsOfStage(b.getId()).get(0).getId();
         com.dance.street.game.domain.bo.TStageRosterGroupBo edited = new com.dance.street.game.domain.bo.TStageRosterGroupBo();
         edited.setSourceStageId(a.getId());
         edited.setResultFilter(OutcomeStatusEnum.ELIMINATED.getCode());
         edited.setFillMode(RosterConstants.FILL_AUTO);
         edited.setQuota(0);
-        rosterService.updateGroup(b.getId(), gid, edited);
+        rosterGroupService.updateGroup(b.getId(), gid, edited);
 
-        TStageRosterGroupBo updated = rosterService.listByTarget(b.getId()).get(0).getGroups().get(0);
+        TStageRosterGroupBo updated = rosterGroupService.listByTarget(b.getId()).get(0).getGroups().get(0);
         assertEquals(OutcomeStatusEnum.ELIMINATED.getCode(), updated.getResultFilter());
         assertEquals(Integer.valueOf(0), updated.getGenerated(), "编辑默认边后应降级为人工边");
     }
@@ -571,10 +585,10 @@ class RosterSmokeTest {
         stageMapper.updateById(settled);
         // 故意不调 markReadyBySource:就绪度必须由源状态推导
 
-        Long stageId = rosterService.listByTarget(round16.getId()).get(0).getId();
+        Long stageId = rosterGroupService.listByTarget(round16.getId()).get(0).getId();
         // 5 名候选超计划 4:直接报错(不自动挤位)
         assertThrows(ServiceException.class,
-            () -> rosterService.applyRoster(round16.getId(), null));
+            () -> rosterConfirmationService.applyRoster(round16.getId()));
         assertEquals(OutcomeStatusEnum.ADVANCE.getCode(),
             competitorMapper.selectById(e.getId()).getOutcomeStatus());
 
@@ -582,8 +596,8 @@ class RosterSmokeTest {
         TStageRosterOverrideBo removeE = new TStageRosterOverrideBo();
         removeE.setOp(RosterConstants.OVERRIDE_REMOVE);
         removeE.setSourceCompetitorId(e.getId());
-        rosterService.addOverride(stageId, removeE);
-        assertEquals(4, rosterService.applyRoster(round16.getId(), null));
+        rosterOverrideService.addOverride(stageId, removeE);
+        assertEquals(4, rosterConfirmationService.applyRoster(round16.getId()));
         Map<Long, Long> seedOf = new java.util.HashMap<>();
         competitorMapper.selectList(
                 com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
@@ -598,13 +612,13 @@ class RosterSmokeTest {
             competitorMapper.selectById(e.getId()).getOutcomeStatus());
 
         // reset 后快照行删除,REMOVE 覆盖保留;预览与装配口径一致
-        lifecycleService.resetStageToDraft(round16.getId());
+        stageService.resetStageToDraft(round16.getId());
         assertEquals(0, competitorMapper.selectCount(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, round16.getId())));
-        assertEquals(1, rosterService.listOverrides(stageId).size());
+        assertEquals(1, rosterOverrideService.listOverrides(stageId).size());
         com.dance.street.game.domain.vo.RosterPreviewVo preview =
-            rosterService.previewAssembled(stageId);
+            rosterViewService.previewAssembled(stageId);
         assertEquals(Boolean.TRUE, preview.getReady());
         assertEquals(Boolean.FALSE, preview.getApplied());
         assertEquals(4, preview.getItems().size());
@@ -615,13 +629,13 @@ class RosterSmokeTest {
         seedC.setOp(RosterConstants.OVERRIDE_SEED);
         seedC.setSourceCompetitorId(c.getId());
         seedC.setSeedRank(1L);
-        rosterService.addOverride(stageId, seedC);
+        rosterOverrideService.addOverride(stageId, seedC);
         TStageRosterOverrideBo seedD = new TStageRosterOverrideBo();
         seedD.setOp(RosterConstants.OVERRIDE_SEED);
         seedD.setSourceCompetitorId(d.getId());
         seedD.setSeedRank(2L);
-        rosterService.addOverride(stageId, seedD);
-        assertEquals(4, rosterService.applyRoster(round16.getId(), null));
+        rosterOverrideService.addOverride(stageId, seedD);
+        assertEquals(4, rosterConfirmationService.applyRoster(round16.getId()));
         seedOf.clear();
         competitorMapper.selectList(
                 com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
@@ -634,20 +648,20 @@ class RosterSmokeTest {
 
         // 移除 D(快照前,保留 REMOVE E/SEED C)并加外卡 X:座位是位置——X 落进 D 让出来的 2 号空位
         // (不是"队尾";空位必须占号,新人优先填空位,后面的人不前移)
-        lifecycleService.resetStageToDraft(round16.getId());
+        stageService.resetStageToDraft(round16.getId());
         TStageRosterOverrideBo removeD = new TStageRosterOverrideBo();
         removeD.setOp(RosterConstants.OVERRIDE_REMOVE);
         removeD.setSourceCompetitorId(d.getId());
-        rosterService.addOverride(stageId, removeD);
+        rosterOverrideService.addOverride(stageId, removeD);
         TStageRosterOverrideBo addX = new TStageRosterOverrideBo();
         addX.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         addX.setGuestName("外卡X");
         addX.setGuestType(0L);
-        rosterService.addOverride(stageId, addX);
+        rosterOverrideService.addOverride(stageId, addX);
         // 只填姓名加外卡:应同步建出一条选手(player)并回填到覆盖上,
         // 使外卡物化时能带上成员行,而不是"有名无人"的裸名字。
         // 人工加人现在就是中间层的一行(origin=MANUAL),listOverrides 从这张表反推
-        TStageRosterOverrideVo xOverride = rosterService.listOverrides(stageId).stream()
+        TStageRosterOverrideVo xOverride = rosterOverrideService.listOverrides(stageId).stream()
             .filter(o -> RosterConstants.OVERRIDE_ADD_GUEST.equals(o.getOp()))
             .filter(o -> "外卡X".equals(o.getGuestName()))
             .findFirst().orElse(null);
@@ -657,7 +671,7 @@ class RosterSmokeTest {
         assertNotNull(xPlayer, "应自动创建对应选手");
         assertEquals("外卡X", xPlayer.getName());
         assertEquals(tournament.getId(), xPlayer.getTournamentId());
-        assertEquals(4, rosterService.applyRoster(round16.getId(), null));
+        assertEquals(4, rosterConfirmationService.applyRoster(round16.getId()));
         List<TCompetitor> afterGuest = competitorMapper.selectList(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, round16.getId())
@@ -675,12 +689,12 @@ class RosterSmokeTest {
         assertTrue(xRow.getNumber().startsWith("G"));
 
         // ADD_SOURCE 补位:落选 F 虽不匹配默认晋级组,可显式拉入(超容时预览给出警告)
-        lifecycleService.resetStageToDraft(round16.getId());
+        stageService.resetStageToDraft(round16.getId());
         TStageRosterOverrideBo addF = new TStageRosterOverrideBo();
         addF.setOp(RosterConstants.OVERRIDE_ADD_SOURCE);
         addF.setSourceCompetitorId(f.getId());
-        rosterService.addOverride(stageId, addF);
-        preview = rosterService.previewAssembled(stageId);
+        rosterOverrideService.addOverride(stageId, addF);
+        preview = rosterViewService.previewAssembled(stageId);
         assertTrue(preview.getItems().stream()
             .anyMatch(i -> "落选F".equals(i.getName())));
         assertFalse(preview.getWarnings().isEmpty());
@@ -689,15 +703,15 @@ class RosterSmokeTest {
             .findFirst().get().getEntryTag());
         // 仍超 1 人:装配会被硬容量拒绝
         assertThrows(ServiceException.class,
-            () -> rosterService.applyRoster(round16.getId(), null));
+            () -> rosterConfirmationService.applyRoster(round16.getId()));
 
         // 同一名单可以加多个不同外卡(按姓名去重,不再"只能有一张外卡")
         TStageRosterOverrideBo addX2 = new TStageRosterOverrideBo();
         addX2.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         addX2.setGuestName("外卡Y");
         addX2.setGuestType(0L);
-        rosterService.addOverride(stageId, addX2);
-        preview = rosterService.previewAssembled(stageId);
+        rosterOverrideService.addOverride(stageId, addX2);
+        preview = rosterViewService.previewAssembled(stageId);
         assertEquals(2, preview.getItems().stream()
             .filter(i -> "GUEST".equals(i.getRefType())).count());
         // 同名外卡仍会被去重拦下
@@ -705,7 +719,7 @@ class RosterSmokeTest {
         dup.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         dup.setGuestName("外卡Y");
         dup.setGuestType(0L);
-        assertThrows(ServiceException.class, () -> rosterService.addOverride(stageId, dup));
+        assertThrows(ServiceException.class, () -> rosterOverrideService.addOverride(stageId, dup));
     }
 
     /** S1 双写:名单即赛段属性:roster_config_json/applied/skipped 落于 t_stage */
@@ -722,7 +736,7 @@ class RosterSmokeTest {
 
         // 建段默认组已落进来源组边表(表化后不再写 t_stage 的 JSON 列)
         TStage stageRow = stageMapper.selectById(stage2.getId());
-        List<TStageRosterGroupBo> defaultGroups = rosterService.groupsOfStage(stage2.getId());
+        List<TStageRosterGroupBo> defaultGroups = rosterGroupStore.groupsOfStage(stage2.getId());
         assertEquals(1, defaultGroups.size(), "建段应自动补一条默认衔接边");
         assertEquals(stage1.getId(), defaultGroups.get(0).getSourceStageId(), "默认衔接应指向上一赛段");
         // 海选来源的默认出口是"按圈固定边"(generated=0),不随链自动改挂
@@ -736,10 +750,10 @@ class RosterSmokeTest {
         revive.setSourceStageId(stage1.getId());
         revive.setResultFilter(OutcomeStatusEnum.ELIMINATED.getCode());
         revive.setFillMode(RosterConstants.FILL_AUTO);
-        rosterService.addGroups(stage2.getId(), revive);
-        TStageRosterVo vo = rosterService.listByTarget(stage2.getId()).get(0);
+        rosterGroupService.addGroups(stage2.getId(), revive);
+        TStageRosterVo vo = rosterGroupService.listByTarget(stage2.getId()).get(0);
         assertEquals(2, vo.getGroups().size());
-        assertEquals(2, rosterService.groupsOfStage(stage2.getId()).size(), "边表应有两组");
+        assertEquals(2, rosterGroupStore.groupsOfStage(stage2.getId()).size(), "边表应有两组");
 
         // apply 成功后 roster_applied=1;reset 后回 0
         insertCompetitorWithReturn(tournament.getId(), stage1.getId(), "晋级A", "1", 1L);
@@ -750,20 +764,20 @@ class RosterSmokeTest {
         settled.setStatus(StageConstants.STAGE_SETTLED);
         stageMapper.updateById(settled);
         placeAllHolding(stage2.getId());
-        assertEquals(2, rosterService.applyRoster(stage2.getId(), null));
+        assertEquals(2, rosterConfirmationService.applyRoster(stage2.getId()));
         assertEquals(1L, stageMapper.selectById(stage2.getId()).getRosterApplied().longValue());
         // S2b:快照行 from_roster=1
         assertTrue(competitorMapper.selectList(
                 com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                     .eq(TCompetitor::getStageId, stage2.getId()))
             .stream().allMatch(r -> Long.valueOf(1L).equals(r.getFromRoster())));
-        lifecycleService.resetStageToDraft(stage2.getId());
+        stageService.resetStageToDraft(stage2.getId());
         assertEquals(0L, stageMapper.selectById(stage2.getId()).getRosterApplied().longValue());
 
         // 显式跳过 → roster_skipped=1;reset → 0
-        rosterService.markSkipped(vo.getId());
+        rosterGroupService.markSkipped(vo.getId());
         assertEquals(1L, stageMapper.selectById(stage2.getId()).getRosterSkipped().longValue());
-        lifecycleService.resetStageToDraft(stage2.getId());
+        stageService.resetStageToDraft(stage2.getId());
         assertEquals(0L, stageMapper.selectById(stage2.getId()).getRosterSkipped().longValue());
     }
 
@@ -787,7 +801,7 @@ class RosterSmokeTest {
             baseStage(tournament.getId(), "16强", "KNOCKOUT", 16L, 8L, s1.getId()));
 
         // 建段时自动生成默认衔接:直接前驱(s1)的晋级者
-        List<TStageRosterGroupBo> groups = rosterService.listByTarget(s2.getId()).get(0).getGroups();
+        List<TStageRosterGroupBo> groups = rosterGroupService.listByTarget(s2.getId()).get(0).getGroups();
         assertEquals(1, groups.size());
         assertEquals(s1.getId(), groups.get(0).getSourceStageId());
 
@@ -797,8 +811,8 @@ class RosterSmokeTest {
         extra.setResultFilter(OutcomeStatusEnum.ELIMINATED.getCode());
         extra.setFillMode(RosterConstants.FILL_AUTO);
         extra.setQuota(0);
-        rosterService.addGroups(s2.getId(), extra);
-        List<TStageRosterGroupBo> before = rosterService.listByTarget(s2.getId()).get(0).getGroups();
+        rosterGroupService.addGroups(s2.getId(), extra);
+        List<TStageRosterGroupBo> before = rosterGroupService.listByTarget(s2.getId()).get(0).getGroups();
         assertEquals(2, before.size());
         Long defaultGroupId = null;
         for (TStageRosterGroupBo g : before) {
@@ -808,10 +822,10 @@ class RosterSmokeTest {
             }
         }
         assertNotNull(defaultGroupId);
-        rosterService.removeGroup(s2.getId(), defaultGroupId);
+        rosterGroupService.removeGroup(s2.getId(), defaultGroupId);
 
         // 删除后不再补回:剩下的只有人工配的跨级来源
-        List<TStageRosterGroupBo> after = rosterService.listByTarget(s2.getId()).get(0).getGroups();
+        List<TStageRosterGroupBo> after = rosterGroupService.listByTarget(s2.getId()).get(0).getGroups();
         assertEquals(1, after.size(), "删掉默认衔接后应只剩跨级来源这一条");
         assertTrue(after.stream().noneMatch(g -> s1.getId().equals(g.getSourceStageId())),
             "默认衔接删掉就是删掉,不再自动补回");
@@ -829,7 +843,7 @@ class RosterSmokeTest {
             baseStage(tournament.getId(), "海选", "AUDITION", 0L, 8L, null));
         TStageVo round16 = stageService.insertByBo(
             baseStage(tournament.getId(), "16强", "KNOCKOUT", 8L, 1L, audition.getId()));
-        assertEquals(audition.getId(), rosterService.listByTarget(round16.getId()).get(0).getGroups().get(0).getSourceStageId());
+        assertEquals(audition.getId(), rosterGroupService.listByTarget(round16.getId()).get(0).getGroups().get(0).getSourceStageId());
 
         // 在海选与 16 强之间插入"排名赛"(插到海选之后)
         TStageBo inserted = baseStage(tournament.getId(), "排名赛", "RANK", 8L, 4L, audition.getId());
@@ -839,13 +853,13 @@ class RosterSmokeTest {
         Long prevId = stageService.queryById(round16.getId()).getPrevStageId();
         assertNotNull(prevId);
         assertEquals("排名赛", stageMapper.selectById(prevId).getName());
-        List<TStageRosterGroupBo> groups = rosterService.listByTarget(round16.getId()).get(0).getGroups();
+        List<TStageRosterGroupBo> groups = rosterGroupService.listByTarget(round16.getId()).get(0).getGroups();
         assertEquals(1, groups.size(), "16强 应只保留新插入赛段这条链式来源");
         assertEquals(insertedStage.getId(), groups.getFirst().getSourceStageId(),
             "旧的 海选→16强 直连边应替换为 排名赛→16强");
         assertTrue(groups.stream().noneMatch(g -> audition.getId().equals(g.getSourceStageId())),
             "16强 不应继续直接依赖海选");
-        assertTrue(rosterService.groupsOfStage(insertedStage.getId()).stream()
+        assertTrue(rosterGroupStore.groupsOfStage(insertedStage.getId()).stream()
                 .anyMatch(g -> audition.getId().equals(g.getSourceStageId())
                     && Integer.valueOf(0).equals(g.getGenerated())),
             "海选的按圈固定出口应接到新插入赛段");
@@ -888,26 +902,26 @@ class RosterSmokeTest {
         settled.setStatus(StageConstants.STAGE_SETTLED);
         stageMapper.updateById(settled);
 
-        Long stageId = rosterService.listByTarget(round8.getId()).get(0).getId();
+        Long stageId = rosterGroupService.listByTarget(round8.getId()).get(0).getId();
         assertEquals(List.of("A", "B", "C"), assembledNames(round8.getId()));
 
         // 1) 拖动排序:C 排到第一位
-        rosterService.reorderRoster(stageId, List.of(orderItem(c.getId()), orderItem(a.getId()), orderItem(b.getId())));
+        rosterOverrideService.reorderRoster(stageId, List.of(orderItem(c.getId()), orderItem(a.getId()), orderItem(b.getId())));
         assertEquals(List.of("C", "A", "B"), assembledNames(round8.getId()));
 
         // 2) 移出 A,并保持 C 在前
         TStageRosterOverrideBo removeA = new TStageRosterOverrideBo();
         removeA.setOp(RosterConstants.OVERRIDE_REMOVE);
         removeA.setSourceCompetitorId(a.getId());
-        rosterService.addOverride(stageId, removeA);
-        rosterService.reorderRoster(stageId, List.of(orderItem(c.getId()), orderItem(b.getId())));
+        rosterOverrideService.addOverride(stageId, removeA);
+        rosterOverrideService.reorderRoster(stageId, List.of(orderItem(c.getId()), orderItem(b.getId())));
 
         // 3) 从同一赛段手工补落选者 F:不受来源组规则限制
         TStageRosterOverrideBo addF = new TStageRosterOverrideBo();
         addF.setOp(RosterConstants.OVERRIDE_ADD_SOURCE);
         addF.setSourceCompetitorId(f.getId());
-        rosterService.addOverride(stageId, addF);
-        rosterService.reorderRoster(stageId,
+        rosterOverrideService.addOverride(stageId, addF);
+        rosterOverrideService.reorderRoster(stageId,
             List.of(orderItem(c.getId()), orderItem(b.getId()), orderItem(f.getId())));
 
         // 4) 外卡(无来源)
@@ -915,14 +929,14 @@ class RosterSmokeTest {
         guest.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         guest.setGuestName("特邀G");
         guest.setGuestType(0L);
-        rosterService.addOverride(stageId, guest);
-        rosterService.reorderRoster(stageId,
+        rosterOverrideService.addOverride(stageId, guest);
+        rosterOverrideService.reorderRoster(stageId,
             List.of(orderItem(c.getId()), orderItem(b.getId()), orderItem(f.getId())));
 
         assertEquals(List.of("C", "B", "落选F", "特邀G"), assembledNames(round8.getId()));
 
         // 5) 确认名单:列表位置即出场次序
-        assertEquals(4, rosterService.applyRoster(round8.getId(), null));
+        assertEquals(4, rosterConfirmationService.applyRoster(round8.getId()));
         Map<String, Long> seedOf = new java.util.HashMap<>();
         competitorMapper.selectList(
                 com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
@@ -935,7 +949,7 @@ class RosterSmokeTest {
     }
 
     private List<String> assembledNames(Long stageId) {
-        return rosterService.previewAssembled(stageId).getItems().stream()
+        return rosterViewService.previewAssembled(stageId).getItems().stream()
             .map(RosterPreviewItemVo::getName)
             .toList();
     }
@@ -1072,61 +1086,52 @@ class RosterSmokeTest {
         settled.setStatus(StageConstants.STAGE_SETTLED);
         stageMapper.updateById(settled);
 
-        assertEquals(2, rosterService.applyRoster(fin.getId(), null));
+        assertEquals(2, rosterConfirmationService.applyRoster(fin.getId()));
         assertEquals(RosterConstants.ROSTER_CONFIRMED,
-            rosterService.listByTarget(fin.getId()).get(0).getState());
+            rosterGroupService.listByTarget(fin.getId()).get(0).getState());
 
-        // 状态不能借整段回写迁移；生命周期的状态推进由专用接口负责。
-        TStageBo sameLink = baseStage(tournament.getId(), "决赛", "KNOCKOUT", 2L, 1L, audition.getId());
-        sameLink.setId(fin.getId());
-        sameLink.setStatus(StageConstants.STAGE_GAMING);
-        assertThrows(ServiceException.class, () -> stageService.updateByBo(sameLink),
+        // 状态不能借配置回写迁移；生命周期的状态推进由专用接口负责。
+        com.dance.street.game.domain.bo.TStageConfigBo sameConfig = new com.dance.street.game.domain.bo.TStageConfigBo();
+        sameConfig.setId(fin.getId());
+        sameConfig.setName("决赛");
+        sameConfig.setStageMode("KNOCKOUT");
+        sameConfig.setTeamCountStart(2L);
+        sameConfig.setTeamCountEnd(1L);
+        sameConfig.setStatus(StageConstants.STAGE_GAMING);
+        assertThrows(ServiceException.class, () -> stageService.updateConfig(sameConfig),
             "配置回写不能绕过开赛守卫");
 
         // 不带状态迁移的普通配置保存仍应正常，且不能因名单已装而被拦。
-        sameLink.setStatus(StageConstants.STAGE_DRAFT);
-        sameLink.setName("决赛-配置保存");
-        assertDoesNotThrow(() -> stageService.updateByBo(sameLink));
+        sameConfig.setStatus(StageConstants.STAGE_DRAFT);
+        sameConfig.setName("决赛-配置保存");
+        assertDoesNotThrow(() -> stageService.updateConfig(sameConfig));
         assertEquals("决赛-配置保存", stageService.queryById(fin.getId()).getName());
-
-        // 配置入口回传指针不再改链:名单已装配也不会因为"保存赛段"被拦
-        TStageVo anotherAudition = stageService.insertByBo(
-            baseStage(tournament.getId(), "另一入口", "AUDITION", 0L, 2L, null));
-        TStageBo stalePointers = baseStage(tournament.getId(), "决赛", "KNOCKOUT", 2L, 1L, anotherAudition.getId());
-        stalePointers.setId(fin.getId());
-        assertDoesNotThrow(() -> stageService.updateByBo(stalePointers));
-        assertEquals(audition.getId(), stageService.queryById(fin.getId()).getPrevStageId(),
-            "配置入口不得按客户端指针改链");
-
-        // 注:该段来源是海选(按圈固定边 generated=0),移动它不会重写名单来源,所以这里不涉及"锁定拦截";
-        // 「锁定名单 + 自动边真改链必须拦」由 movingStageWithLockedRosterAndAutoEdgeThrows 覆盖。
+        assertEquals(audition.getId(), stageService.queryById(fin.getId()).getPrevStageId());
     }
 
     /**
-     * 真改链 + 名单已装配 + 该段来源是<b>自动边</b>:移动会重写名单来源,必须要求先重置(整单拦截并回滚)。
+     * 在已装配名单的下游之前插入新赛段:插入会改写下游来源边,必须要求先重置下游(整单拦截并回滚)。
      */
     @Test
-    void movingStageWithLockedRosterAndAutoEdgeThrows() {
+    void insertingBeforeStageWithLockedRosterThrows() {
         TTournament tournament = new TTournament();
-        tournament.setName("锁定名单改链赛事");
+        tournament.setName("锁定名单插链赛事");
         tournamentMapper.insert(tournament);
 
-        TStageVo a = stageService.insertByBo(baseStage(tournament.getId(), "预选A", "KNOCKOUT", 2L, 1L, null));
-        TStageVo b = stageService.insertByBo(baseStage(tournament.getId(), "预选B", "KNOCKOUT", 2L, 1L, a.getId()));
+        TStageVo b = stageService.insertByBo(baseStage(tournament.getId(), "预选B", "KNOCKOUT", 2L, 1L, null));
         TStageVo fin = stageService.insertByBo(baseStage(tournament.getId(), "决赛", "KNOCKOUT", 2L, 1L, b.getId()));
 
-        // 决赛的来源是 B(自动边 generated=1)
         insertCompetitorWithReturn(tournament.getId(), b.getId(), "晋级A", "1", 1L);
         insertCompetitorWithReturn(tournament.getId(), b.getId(), "晋级B", "2", 2L);
         TStage settled = new TStage();
         settled.setId(b.getId());
         settled.setStatus(StageConstants.STAGE_SETTLED);
         stageMapper.updateById(settled);
-        assertEquals(2, rosterService.applyRoster(fin.getId(), null));
+        assertEquals(2, rosterConfirmationService.applyRoster(fin.getId()));
 
-        // 把决赛移到 A 之后 → 前驱从 B 变 A → 自动边要改挂 → 名单已装配,应拦下
+        // 在 B 与已锁定名单的决赛之间插入新赛段 → 决赛来源边要改挂 → 名单已装配,应整单回滚
         assertThrows(ServiceException.class,
-            () -> stageService.moveStageAfter(fin.getId(), a.getId()));
+            () -> stageService.insertByBo(baseStage(tournament.getId(), "插队赛段", "KNOCKOUT", 2L, 1L, b.getId())));
         assertEquals(b.getId(), stageService.queryById(fin.getId()).getPrevStageId(),
             "拦截必须整单回滚,链保持原样");
     }
@@ -1147,14 +1152,14 @@ class RosterSmokeTest {
                 + "\"advanceCount\":1,\"format\":\"BO1\"}}");
         stageMapper.updateById(rule);
 
-        Long stageId = rosterService.listByTarget(stage.getId()).get(0).getId();
+        Long stageId = rosterGroupService.listByTarget(stage.getId()).get(0).getId();
         TStageRosterOverrideBo guest = new TStageRosterOverrideBo();
         guest.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         guest.setGuestName("外卡甲");
         guest.setGuestType(0L);
-        rosterService.addOverride(stageId, guest);
+        rosterOverrideService.addOverride(stageId, guest);
 
-        assertEquals(1, rosterService.applyRoster(stage.getId(), null));
+        assertEquals(1, rosterConfirmationService.applyRoster(stage.getId()));
         List<TCompetitor> rows = competitorMapper.selectList(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, stage.getId()));
@@ -1162,7 +1167,7 @@ class RosterSmokeTest {
         assertEquals("外卡甲", rows.get(0).getName());
         assertEquals(RosterConstants.ENTRY_GUEST, rows.get(0).getEntryTag());
         assertEquals(RosterConstants.ROSTER_CONFIRMED,
-            rosterService.listByTarget(stage.getId()).get(0).getState());
+            rosterGroupService.listByTarget(stage.getId()).get(0).getState());
     }
 
     private TStageBo baseStage(Long tournamentId, String name, String mode,
@@ -1269,14 +1274,14 @@ class RosterSmokeTest {
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, target.getId())));
 
-        assertEquals(1, rosterService.applyRoster(target.getId(), null),
+        assertEquals(1, rosterConfirmationService.applyRoster(target.getId()),
             "空赛段(仅 is_initialized 误标)仍应能装配晋级名单");
         assertEquals(1, countOutcome(target.getId(), OutcomeStatusEnum.PENDING.getCode()));
     }
 
     /** 建段时自动补的那条默认衔接边的行 ID */
     private Long defaultGroupIdOf(Long targetStageId) {
-        return rosterService.groupsOfStage(targetStageId).stream()
+        return rosterGroupStore.groupsOfStage(targetStageId).stream()
             .filter(g -> Integer.valueOf(1).equals(g.getGenerated()))
             .map(TStageRosterGroupBo::getId)
             .findFirst()
@@ -1285,7 +1290,7 @@ class RosterSmokeTest {
 
     /** 模拟导播在中间态把"待落位"的人拖到座位上(多入口汇合必须先落位才能确认名单) */
     private void placeAllHolding(Long targetStageId) {
-        List<TStageRosterEntry> rows = rosterService.entriesOf(targetStageId);
+        List<TStageRosterEntry> rows = rosterEntryStore.entriesOf(targetStageId);
         Set<Long> used = new HashSet<>();
         for (TStageRosterEntry row : rows) {
             if (row.getSlot() != null) {
@@ -1308,7 +1313,7 @@ class RosterSmokeTest {
             used.add(next);
         }
         if (!items.isEmpty()) {
-            rosterService.reorderRoster(targetStageId, items);
+            rosterOverrideService.reorderRoster(targetStageId, items);
         }
     }
 
@@ -1338,7 +1343,7 @@ class RosterSmokeTest {
         stageMapper.updateById(settled);
 
         // 下游中间态已经铺出「来自 source 这条边」的行
-        List<TStageRosterEntry> before = rosterService.entriesOf(target.getId());
+        List<TStageRosterEntry> before = rosterEntryStore.entriesOf(target.getId());
         assertTrue(before.stream().anyMatch(r -> source.getId().equals(r.getSourceStageId())),
             "下游中间态应有来自来源边的行");
         long headCompetitorsBefore = competitorMapper.selectCount(
@@ -1347,9 +1352,9 @@ class RosterSmokeTest {
         assertTrue(headCompetitorsBefore > 0);
 
         // 目标未确认名单 → 允许撤销来源;撤销后该边的行应被清空
-        lifecycleService.resetStageToDraft(source.getId());
+        stageService.resetStageToDraft(source.getId());
 
-        List<TStageRosterEntry> after = rosterService.entriesOf(target.getId());
+        List<TStageRosterEntry> after = rosterEntryStore.entriesOf(target.getId());
         assertEquals(0, after.stream().filter(r -> source.getId().equals(r.getSourceStageId())).count(),
             "撤销来源后,下游中间态里来自该边的行应被清空");
         assertEquals(0, after.stream().filter(r -> r.getSourceCompetitorId() != null).count(),
@@ -1416,7 +1421,7 @@ class RosterSmokeTest {
         gaming.setStatus(StageConstants.STAGE_GAMING);
         stageMapper.updateById(gaming);
 
-        lifecycleService.resetStageToDraft(head.getId());
+        stageService.resetStageToDraft(head.getId());
 
         assertEquals(2, competitorMapper.selectCount(
             com.baomidou.mybatisplus.core.toolkit.Wrappers.<TCompetitor>lambdaQuery()
@@ -1439,7 +1444,7 @@ class RosterSmokeTest {
         assertEquals(StageConstants.STAGE_DRAFT, stageMapper.selectById(head.getId()).getStatus());
 
         // 重开赛应成功:不再报「参赛者尚未落圈」
-        lifecycleService.startStage(head.getId());
+        stageService.startStage(head.getId());
         assertEquals(StageConstants.STAGE_GAMING, stageMapper.selectById(head.getId()).getStatus(),
             "链头撤销后应能直接重新开赛");
     }

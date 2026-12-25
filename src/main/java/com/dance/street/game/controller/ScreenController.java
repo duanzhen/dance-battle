@@ -31,14 +31,17 @@ import com.dance.street.game.service.ITMatchService;
 import com.dance.street.game.service.ITPlayerService;
 import com.dance.street.game.service.ITRefereeService;
 import com.dance.street.game.service.ITRefereeStageService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITTournamentService;
 import com.dance.street.game.service.ITVisSceneService;
 import com.dance.street.game.service.ITVisWidgetService;
+import com.dance.street.game.service.impl.MatchCurrentCompetitorStore;
 import com.dance.street.game.service.impl.ScreenResultMasker;
 import com.dance.street.game.service.impl.WidgetScoreDetailService;
+import com.dance.street.game.stage.arena.ArenaStage;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.rank.RankStage;
+import com.dance.street.game.stage.StageService;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.mybatis.core.page.PageQuery;
@@ -58,16 +61,6 @@ import java.util.List;
 /**
  * 大屏(投射页)公开数据接口。
  *
- * <p>投射端({@code /tournament/projection?screenId=...})是现场/线上公开播放的大屏,
- * 没有、也不该有管理员登录态,更不会携带任何凭证。此前大屏复用了管理端 {@code /game/**}
- * 的读取接口({@code @SaCheckPermission}),在没有管理员 JWT 的机器上全部 401,而管理端
- * 响应拦截器见到 401 就弹「登录状态已过期」,把大屏整个挡住。</p>
- *
- * <p>这里把这批"本来就是给观众看"的数据单独收拢成一组 {@code @SaIgnore} 只读接口,
- * 全部为查询,返回结构与对应的管理端接口一致(直接委托同一批 service),
- * 前端大屏只依赖本控制器,和鉴权体系彻底解耦。大屏端只读:赛事/裁判凭证(authKey)
- * 不出现在任何返回里,写入(如倒计时开始/暂停)一律回到管理端鉴权接口。</p>
- *
  * @author duane
  */
 @SaIgnore
@@ -82,9 +75,12 @@ public class ScreenController {
     private final WidgetScoreDetailService widgetScoreDetailService;
     private final ScreenResultMasker screenResultMasker;
     private final ITTournamentService tournamentService;
-    private final ITStageService stageService;
-    private final ITStageLifecycleService stageLifecycleService;
-    private final ITStageRosterService stageRosterService;
+    private final StageService stageService;
+    private final AuditionStage auditionStage;
+    private final RankStage rankStage;
+    private final ArenaStage arenaStage;
+    private final MatchCurrentCompetitorStore currentCompetitorStore;
+    private final StageRosterService rosterService;
     private final ITMatchService matchService;
     private final ITMatchParticipantService matchParticipantService;
     private final ITCompetitorService competitorService;
@@ -142,13 +138,13 @@ public class ScreenController {
     /** 排名赛明细 */
     @GetMapping("/stage/{id}/rank-detail")
     public R<RankDetailVo> rankDetail(@PathVariable("id") Long stageId) {
-        return R.ok(stageLifecycleService.getRankDetail(stageId));
+        return R.ok(rankStage.getRankDetail(stageId));
     }
 
     /** 海选结果(原始成绩 + 二海/三海加赛明细) */
     @GetMapping("/stage/{id}/audition-result")
     public R<AuditionResultVo> auditionResult(@PathVariable("id") Long stageId) {
-        return R.ok(stageLifecycleService.queryAuditionResult(stageId));
+        return R.ok(auditionStage.queryAuditionResult(stageId));
     }
 
     /**
@@ -157,20 +153,17 @@ public class ScreenController {
      */
     @GetMapping("/stage/{id}/participants")
     public R<StageParticipantsVo> stageParticipants(@PathVariable("id") Long stageId) {
-        return R.ok(stageRosterService.listStageParticipants(stageId));
+        return R.ok(rosterService.listStageParticipants(stageId));
     }
 
     /** 擂台赛总览:轮转队列与当前对决 */
     @GetMapping("/stage/{id}/arena-overview")
     public R<ArenaOverviewVo> arenaOverview(@PathVariable("id") Long stageId) {
-        return R.ok(stageLifecycleService.getArenaOverview(stageId));
+        return R.ok(arenaStage.getArenaOverview(stageId));
     }
 
     /**
      * 全赛事赛段流程(当前场次控件)。
-     *
-     * <p>{@code stageId} 可选:传了则"当前"固定取该赛段(多赛段并行时绑定具体分支);
-     * 不传则回退"链上第一个进行中赛段",与旧行为一致。</p>
      */
     @GetMapping("/flow/{tournamentId}")
     public R<StageFlowVo> flow(@PathVariable("tournamentId") Long tournamentId,
@@ -201,7 +194,7 @@ public class ScreenController {
     /** 场次当前上场选手(海选大屏标记) */
     @GetMapping("/match/{id}/current-competitor")
     public R<Long> currentCompetitor(@PathVariable("id") Long id) {
-        return R.ok(stageLifecycleService.getMatchCurrentCompetitor(id));
+        return R.ok(currentCompetitorStore.getMatchCurrentCompetitor(id));
     }
 
     /** 评分详情组件当前推送目标(按 widgetId);未推送或组件不存在返回 null */

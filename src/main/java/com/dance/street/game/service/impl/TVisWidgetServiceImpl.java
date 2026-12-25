@@ -21,7 +21,7 @@ import org.dromara.common.core.exception.ServiceException;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import tools.jackson.databind.ObjectMapper;
-import com.dance.street.game.engine.common.SnowflakeJson;
+import com.dance.street.game.common.SnowflakeJson;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;

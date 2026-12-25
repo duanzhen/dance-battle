@@ -14,18 +14,16 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterOverrideBo;
 import com.dance.street.game.domain.vo.RosterPreviewVo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -79,10 +77,12 @@ class PreAdvanceRealtimeTest {
     @Autowired private TMatchMapper matchMapper;
     @Autowired private TMatchParticipantMapper participantMapper;
     @Autowired private TStageMapper stageMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private MatchExecutionService matchResultService;
+    @Autowired private StageRosterService rosterEntryStore;
+    @Autowired private StageRosterService rosterOverrideService;
+    @Autowired private StageRosterService rosterConfirmationService;
+    @Autowired private StageRosterService rosterViewService;
 
     @Test
     void winnerIsWrittenIntoNextStageMiddleLayerAsSoonAsHisMatchSettles() {
@@ -110,15 +110,15 @@ class PreAdvanceRealtimeTest {
         assertEquals(RosterConstants.ENTRY_STATUS_PENDING, row.getStatus(),
             "来源未全部结算:行是 PENDING(能看,还不能确认)");
         // 中间态口径:来源还没打完,其余空座位是"待定"(与大屏预排同一口径,不能一半轮空一半待定)
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .filter(e -> !StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
                 .allMatch(e -> StageConstants.SLOT_PENDING.equals(e.getSlotKind())),
             "来源没打完:空座位应是待定");
 
         // 实时显示 ≠ 可以确认
-        RosterPreviewVo preview = rosterService.previewAssembled(finals.getId());
+        RosterPreviewVo preview = rosterViewService.previewAssembled(finals.getId());
         assertEquals(Boolean.FALSE, preview.getReady(), "来源未结算完,状态仍是等待来源");
-        assertThrows(ServiceException.class, () -> rosterService.applyRoster(finals.getId(), null));
+        assertThrows(ServiceException.class, () -> rosterConfirmationService.applyRoster(finals.getId()));
 
         // 第 2 场判完:两个人都在,座位分别对应各自名次
         Long secondWinner = judgeLeftWin(matches.get(1));
@@ -129,16 +129,16 @@ class PreAdvanceRealtimeTest {
                 .containsAll(List.of(firstWinner, secondWinner)));
 
         // 完成赛段:整表按最终结果重建,行转 READY,名单可以确认
-        lifecycleService.completeStage(semi.getId());
+        stageService.completeStage(semi.getId());
         assertEquals(StageConstants.STAGE_SETTLED, statusOf(semi.getId()));
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .allMatch(e -> RosterConstants.ENTRY_STATUS_READY.equals(e.getStatus())),
             "来源结算后行状态应转为 READY");
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .noneMatch(e -> StageConstants.SLOT_PENDING.equals(e.getSlotKind())),
             "来源结算后不该再有待定座位:空位一律轮空");
-        assertEquals(Boolean.TRUE, rosterService.previewAssembled(finals.getId()).getReady());
-        assertEquals(2, rosterService.applyRoster(finals.getId(), null));
+        assertEquals(Boolean.TRUE, rosterViewService.previewAssembled(finals.getId()).getReady());
+        assertEquals(2, rosterConfirmationService.applyRoster(finals.getId()));
     }
 
     /** 判错重判:重置这一场后,参赛方回退待定,之前落进下游中间态的那个座位要还原成空位。 */
@@ -155,7 +155,7 @@ class PreAdvanceRealtimeTest {
         TMatch second = matches.get(1);
         judgeLeftWin(first);
         assertEquals(1, playerRows(finals.getId()));
-        Long otherWinnerRowId = rosterService.entriesOf(finals.getId()).stream()
+        Long otherWinnerRowId = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> e.getSlot() != null && e.getSlot() == 2L)
             .map(TStageRosterEntry::getId).findFirst().orElseThrow();
 
@@ -164,13 +164,13 @@ class PreAdvanceRealtimeTest {
         assertEquals(2, playerRows(finals.getId()));
         matchResultService.resetMatch(first.getId());
         assertEquals(1, playerRows(finals.getId()), "重判只影响这一场的那一行");
-        assertEquals(2, rosterService.entriesOf(finals.getId()).size(),
+        assertEquals(2, rosterEntryStore.entriesOf(finals.getId()).size(),
             "座位还是两个(空位占号),只是那个人回到待定");
-        TStageRosterEntry firstSeat = rosterService.entriesOf(finals.getId()).stream()
+        TStageRosterEntry firstSeat = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> e.getSlot() != null && e.getSlot() == 1L).findFirst().orElseThrow();
         assertEquals(StageConstants.SLOT_PENDING, firstSeat.getSlotKind(),
             "被重判的那一行还原成待定(来源赛段还没打完)");
-        TStageRosterEntry otherSeat = rosterService.entriesOf(finals.getId()).stream()
+        TStageRosterEntry otherSeat = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> e.getSlot() != null && e.getSlot() == 2L).findFirst().orElseThrow();
         assertEquals(otherWinnerRowId, otherSeat.getId(), "另一场那一行没被重建(行 ID 不变)");
         assertEquals(StageConstants.SLOT_PLAYER, otherSeat.getSlotKind());
@@ -199,11 +199,11 @@ class PreAdvanceRealtimeTest {
 
         assertEquals(rightWinner, holderAtSlot(finals.getId(), 1L),
             "改判后同一个座号应换成新的晋级者");
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .noneMatch(e -> leftWinner.equals(e.getSourceCompetitorId())),
             "被改判掉的原晋级者不能留在下一赛段名单里");
         assertEquals(1, playerRows(finals.getId()), "改判不能留下重复的人");
-        assertEquals(2, rosterService.entriesOf(finals.getId()).size(),
+        assertEquals(2, rosterEntryStore.entriesOf(finals.getId()).size(),
             "座位数不变(空位照占号)");
         assertEquals(rightWinner, competitorMapper.selectById(rightWinner).getId());
     }
@@ -227,7 +227,7 @@ class PreAdvanceRealtimeTest {
         TStageRosterOverrideBo guest = new TStageRosterOverrideBo();
         guest.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         guest.setGuestName("临时外卡");
-        assertThrows(ServiceException.class, () -> rosterService.addOverride(finals.getId(), guest),
+        assertThrows(ServiceException.class, () -> rosterOverrideService.addOverride(finals.getId(), guest),
             "来源还没结算,不能往中间态加人");
 
         // 来自未结算来源的选手:按行锁住,移出会被拦下
@@ -235,18 +235,18 @@ class PreAdvanceRealtimeTest {
         removeAdvancer.setOp(RosterConstants.OVERRIDE_REMOVE);
         removeAdvancer.setSourceCompetitorId(advanced);
         ServiceException blocked = assertThrows(ServiceException.class,
-            () -> rosterService.addOverride(finals.getId(), removeAdvancer),
+            () -> rosterOverrideService.addOverride(finals.getId(), removeAdvancer),
             "来自还没结束的赛段的人不能调整");
         assertTrue(blocked.getMessage().contains("还没结束"), "报错应说明来源未结束:" + blocked.getMessage());
 
         // 来源结算后放开
         judgeLeftWin(matches.get(1));
-        lifecycleService.completeStage(semi.getId());
+        stageService.completeStage(semi.getId());
         assertEquals(StageConstants.STAGE_SETTLED, statusOf(semi.getId()));
-        rosterService.addOverride(finals.getId(), guest);
-        assertEquals(1, rosterService.listOverrides(finals.getId()).size(), "结算后可以正常加人");
-        rosterService.addOverride(finals.getId(), removeAdvancer);
-        TStageRosterEntry removed = rosterService.entriesOf(finals.getId()).stream()
+        rosterOverrideService.addOverride(finals.getId(), guest);
+        assertEquals(1, rosterOverrideService.listOverrides(finals.getId()).size(), "结算后可以正常加人");
+        rosterOverrideService.addOverride(finals.getId(), removeAdvancer);
+        TStageRosterEntry removed = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> Objects.equals(e.getSourceCompetitorId(), advanced))
             .findFirst().orElse(null);
         assertEquals(StageConstants.SLOT_BYE, removed == null ? null : removed.getSlotKind(),
@@ -273,7 +273,7 @@ class PreAdvanceRealtimeTest {
         seated.setGuestName("落座外卡");
         seated.setPlacement("REPLACE");
         seated.setSeedRank(2L);
-        assertThrows(ServiceException.class, () -> rosterService.addOverride(finals.getId(), seated),
+        assertThrows(ServiceException.class, () -> rosterOverrideService.addOverride(finals.getId(), seated),
             "来源没结算时不能直接落座");
 
         // 待落座区:允许(不占座位号)
@@ -281,15 +281,15 @@ class PreAdvanceRealtimeTest {
         holding.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         holding.setGuestName("待落座外卡");
         holding.setPlacement(RosterConstants.PLACEMENT_HOLDING);
-        rosterService.addOverride(finals.getId(), holding);
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        rosterOverrideService.addOverride(finals.getId(), holding);
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .anyMatch(e -> "待落座外卡".equals(e.getGuestName()) && e.getSlot() == null),
             "外卡应先进待落座区");
 
         // 来源结算触发对账重建:先放进来的行不能被冲掉
         judgeLeftWin(matches.get(1));
-        lifecycleService.completeStage(semi.getId());
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        stageService.completeStage(semi.getId());
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .anyMatch(e -> "待落座外卡".equals(e.getGuestName()) && e.getSlot() == null),
             "来源结算重建后,导播先放进来的外卡仍在待落座区");
     }
@@ -307,9 +307,9 @@ class PreAdvanceRealtimeTest {
         List<TMatch> matches = matchesOf(semi.getId());
         Long a1 = judgeLeftWin(matches.get(0));
         judgeLeftWin(matches.get(1));
-        lifecycleService.completeStage(semi.getId());
+        stageService.completeStage(semi.getId());
 
-        TStageRosterEntry a1Row = rosterService.entriesOf(finals.getId()).stream()
+        TStageRosterEntry a1Row = rosterEntryStore.entriesOf(finals.getId()).stream()
             .filter(e -> Objects.equals(a1, e.getSourceCompetitorId())).findFirst().orElse(null);
         assertTrue(a1Row != null && a1Row.getSlot() != null, "来源晋级者先自动落座");
         long a1Seat = a1Row.getSlot();
@@ -319,12 +319,12 @@ class PreAdvanceRealtimeTest {
         guest.setGuestName("替换外卡");
         guest.setPlacement("REPLACE");
         guest.setSeedRank(a1Seat);
-        rosterService.addOverride(finals.getId(), guest);
+        rosterOverrideService.addOverride(finals.getId(), guest);
 
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .anyMatch(e -> "替换外卡".equals(e.getGuestName()) && Long.valueOf(a1Seat).equals(e.getSlot())),
             "外卡坐进被替换的座位");
-        assertTrue(rosterService.entriesOf(finals.getId()).stream()
+        assertTrue(rosterEntryStore.entriesOf(finals.getId()).stream()
                 .anyMatch(e -> Objects.equals(a1, e.getSourceCompetitorId()) && e.getSlot() == null),
             "原占位者被顶到待落座区,而不是删除");
     }
@@ -363,7 +363,7 @@ class PreAdvanceRealtimeTest {
             "轮空场点开始即结算");
         assertEquals(OutcomeStatusEnum.ADVANCE.getCode(),
             competitorMapper.selectById(winnerId).getOutcomeStatus(), "轮空判胜应标记晋级");
-        assertEquals(List.of(winnerId), rosterService.entriesOf(finals.getId()).stream()
+        assertEquals(List.of(winnerId), rosterEntryStore.entriesOf(finals.getId()).stream()
                 .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
                 .map(TStageRosterEntry::getSourceCompetitorId).toList(),
             "轮空晋级的人要立刻出现在下一赛段中间态(不能只结算不落位)");
@@ -403,7 +403,7 @@ class PreAdvanceRealtimeTest {
 
     /** 指定座号上现在是谁(没人返回 null) */
     private Long holderAtSlot(Long stageId, long slot) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> e.getSlot() != null && e.getSlot() == slot)
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .map(TStageRosterEntry::getSourceCompetitorId)
@@ -411,7 +411,7 @@ class PreAdvanceRealtimeTest {
     }
 
     private List<TStageRosterEntry> playedRows(Long stageId) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> StageConstants.SLOT_PLAYER.equals(e.getSlotKind()))
             .toList();
     }
@@ -433,10 +433,10 @@ class PreAdvanceRealtimeTest {
     private void initializeAndGenerate(Long stageId) {
         InitializeStageBo init = new InitializeStageBo();
         init.setStageId(stageId);
-        lifecycleService.initialize(init);
+        stageService.initialize(init);
         GenerateMatchesBo gen = new GenerateMatchesBo();
         gen.setStageId(stageId);
-        lifecycleService.generateMatches(gen);
+        stageService.generateMatches(gen);
     }
 
     private Long newTournament(String name) {

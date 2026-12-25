@@ -12,19 +12,18 @@ import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TStageVo;
 import com.dance.street.game.domain.vo.StageCompleteVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
 import com.dance.street.game.service.ITRefereeStageService;
-import com.dance.street.game.service.ITScoredMatchService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.BattleMatchScorer;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,13 +86,11 @@ class ScoredMatchSettlementTest {
     @Autowired
     private TRefereeMapper refereeMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private MatchExecutionService matchResultService;
     @Autowired
-    private ITMatchResultService matchResultService;
-    @Autowired
-    private ITScoredMatchService scoredMatchService;
+    private BattleMatchScorer battleMatchScorer;
     @Autowired
     private ITRefereeStageService refereeStageService;
 
@@ -234,7 +231,7 @@ class ScoredMatchSettlementTest {
         Long j1 = insertReferee(tid, stage.getId(), "裁判1");
         Long j2 = insertReferee(tid, stage.getId(), "裁判2", j1);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
 
@@ -259,13 +256,13 @@ class ScoredMatchSettlementTest {
         Long right = insertPending(tid, stage.getId(), "选手B", "2", 2);
         Long judge = insertReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         submitScores(match.getId(), judge, Map.of(left, BigDecimal.valueOf(9), right, BigDecimal.valueOf(4)));
         assertEquals(StageConstants.MATCH_GAMING, matchMapper.selectById(match.getId()).getStatus());
 
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
 
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
         assertEquals(1, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
@@ -283,10 +280,10 @@ class ScoredMatchSettlementTest {
                 + "\"scoring\":{\"matchMode\":\"STANDARD\"}}");
         insertPending(tid, knockout.getId(), "选手A", "1", 1);
         insertPending(tid, knockout.getId(), "选手B", "2", 2);
-        lifecycleService.startStage(knockout.getId());
+        stageService.startStage(knockout.getId());
         TMatch km = matchesOf(knockout.getId()).get(0);
         matchResultService.startMatch(km.getId());
-        scoredMatchService.settleScoredMatches(knockout.getId());
+        battleMatchScorer.settleScoredMatches(knockout.getId());
         assertEquals(StageConstants.MATCH_GAMING, matchMapper.selectById(km.getId()).getStatus(),
             "判定制场次不参与累计打分结算");
 
@@ -296,15 +293,15 @@ class ScoredMatchSettlementTest {
         Long l = insertPending(tid2, stage2.getId(), "选手A", "1", 1);
         Long r = insertPending(tid2, stage2.getId(), "选手B", "2", 2);
         Long judge = insertReferee(tid2, stage2.getId(), "裁判1");
-        lifecycleService.startStage(stage2.getId());
+        stageService.startStage(stage2.getId());
         TMatch gm = matchesOf(stage2.getId()).get(0);
         matchResultService.startMatch(gm.getId());
         submitScores(gm.getId(), judge, Map.of(l, BigDecimal.TEN, r, BigDecimal.ONE));
-        scoredMatchService.settleScoredMatches(stage2.getId());
+        battleMatchScorer.settleScoredMatches(stage2.getId());
         assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(gm.getId()).getStatus());
         assertNotNull(participantScore(gm.getId(), l));
 
-        scoredMatchService.settleScoredMatches(stage2.getId());
+        battleMatchScorer.settleScoredMatches(stage2.getId());
         assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(gm.getId()).getStatus(),
             "重复结算应保持幂等");
     }
@@ -325,7 +322,7 @@ class ScoredMatchSettlementTest {
         }
         Long judge = insertReferee(tid, stage.getId(), "裁判1");
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         List<TMatch> all = matchesOf(stage.getId());
         assertEquals(3, all.size(), "4 人半决赛开启季军赛应生成 3 场");
         TMatch third = all.stream().filter(m -> "季军赛".equals(m.getName()))
@@ -343,7 +340,7 @@ class ScoredMatchSettlementTest {
             losers.add(lose);
             submitScores(semi.getId(), judge,
                 Map.of(win, BigDecimal.valueOf(10), lose, BigDecimal.valueOf(5)));
-            lifecycleService.completeStage(stage.getId());
+            stageService.completeStage(stage.getId());
         }
 
         List<TMatchParticipant> thirdParts = realParticipants(third.getId());
@@ -358,7 +355,7 @@ class ScoredMatchSettlementTest {
         submitScores(third.getId(), judge, Map.of(
             tp.get(0).getCompetitorId(), BigDecimal.valueOf(9),
             tp.get(1).getCompetitorId(), BigDecimal.valueOf(4)));
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
 
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus(),
             "季军赛判完后赛段应能正常结束");
@@ -379,7 +376,7 @@ class ScoredMatchSettlementTest {
         Long j1 = insertReferee(tid, stage.getId(), "裁判1");
         Long j2 = insertReferee(tid, stage.getId(), "裁判2", j1);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
 
         // 只有裁判1给所有人打了分:此前会被当成"判完了"直接结算,名次按 1/2 的分数算出来
@@ -389,7 +386,7 @@ class ScoredMatchSettlementTest {
         }
         submitScores(match.getId(), j1, byJ1);
 
-        StageCompleteVo blocked = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo blocked = stageService.completeStage(stage.getId());
         assertFalse(blocked.getCompleted(), "还有裁判没打分,不能结算");
         assertTrue(blocked.getMessage() != null && blocked.getMessage().contains("未打分"),
             "原因应说明有人没打完分,实际: " + blocked.getMessage());
@@ -402,7 +399,7 @@ class ScoredMatchSettlementTest {
             byJ2.put(ids.get(i), BigDecimal.valueOf(60 - i * 10));
         }
         submitScores(match.getId(), j2, byJ2);
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
 
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus(),
             "全部裁判打完后应能正常结束赛段");
@@ -420,19 +417,19 @@ class ScoredMatchSettlementTest {
         Long j1 = insertReferee(tid, stage.getId(), "裁判1");
         Long j2 = insertReferee(tid, stage.getId(), "裁判2", j1);
 
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         TMatch match = matchesOf(stage.getId()).get(0);
         matchResultService.startMatch(match.getId());
         submitScores(match.getId(), j1, Map.of(left, BigDecimal.valueOf(9), right, BigDecimal.valueOf(4)));
 
-        StageCompleteVo blocked = lifecycleService.completeStage(stage.getId());
+        StageCompleteVo blocked = stageService.completeStage(stage.getId());
         assertFalse(blocked.getCompleted(), "还有裁判没打分,不能结算");
         assertEquals(StageConstants.MATCH_GAMING, matchMapper.selectById(match.getId()).getStatus(),
             "裁判未到齐时场次应保持进行中");
 
         // 裁判2给了相反的判断:总分 B=12 > A=10 → B 晋级
         submitScores(match.getId(), j2, Map.of(left, BigDecimal.valueOf(1), right, BigDecimal.valueOf(8)));
-        lifecycleService.completeStage(stage.getId());
+        stageService.completeStage(stage.getId());
 
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
         assertEquals(1, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()));

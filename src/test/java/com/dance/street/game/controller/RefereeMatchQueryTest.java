@@ -9,8 +9,8 @@ import com.dance.street.game.domain.TRefereeStage;
 import com.dance.street.game.domain.TRoundScore;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TTournament;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
@@ -21,7 +21,9 @@ import com.dance.street.game.mapper.TRefereeStageMapper;
 import com.dance.street.game.mapper.TRoundScoreMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageLifecycleService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -85,7 +87,9 @@ class RefereeMatchQueryTest {
     @Autowired private TMatchRefereeMapper matchRefereeMapper;
     @Autowired private TMatchRoundMapper matchRoundMapper;
     @Autowired private TRoundScoreMapper roundScoreMapper;
-    @Autowired private ITStageLifecycleService lifecycleService;
+    @Autowired private AuditionStage auditionCircleService;
+    @Autowired private StageService stageService;
+    @Autowired private StageCheckInService perCompetitorCheckInService;
 
     /**
      * 分圈海选:圈1裁判只看到/只能判圈1;判圈2的场次被拒。
@@ -97,7 +101,7 @@ class RefereeMatchQueryTest {
         Long refA = newReferee(tid, "裁判A", "ref-key-a");
         Long refB = newReferee(tid, "裁判B", "ref-key-b");
         Long stageId = newAuditionWithTwoCircles(tid, refA, refB);
-        lifecycleService.ensureAuditionCircles(stageId);
+        auditionCircleService.ensureCircles(stageId);
 
         List<TMatch> circles = circleMatches(stageId);
         assertEquals(2, circles.size(), "应建出两个圈");
@@ -109,7 +113,7 @@ class RefereeMatchQueryTest {
         List<Long> circle2 = checkIn(tid, stageId, circles.get(1).getId(), "3", "4");
         bindStage(tid, stageId, refA);
         bindStage(tid, stageId, refB);
-        lifecycleService.startStage(stageId);
+        stageService.startStage(stageId);
 
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(wac).build();
         mvc.perform(get("/game/referee-match/my-match")
@@ -228,7 +232,7 @@ class RefereeMatchQueryTest {
             c.setNumber(no);
             c.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
             competitorMapper.insert(c);
-            lifecycleService.appendStageCompetitor(stageId, c.getId(), matchId);
+            perCompetitorCheckInService.appendStageCompetitor(stageId, c.getId(), matchId);
             ids.add(c.getId());
         }
         return ids;

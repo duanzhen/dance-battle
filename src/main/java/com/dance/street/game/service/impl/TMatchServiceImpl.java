@@ -31,20 +31,19 @@ import com.dance.street.game.mapper.TRoundScoreMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.service.ITMatchService;
 import com.dance.street.game.service.ITRefereeStageService;
-import com.dance.street.game.service.impl.flow.MatchRoundLocator;
-import com.dance.street.game.service.impl.settle.AuditionAdvanceInfoSupport;
-import com.dance.street.game.service.impl.settle.AuditionTiebreakResult;
-import com.dance.street.game.engine.common.DimensionConfig;
-import com.dance.street.game.engine.common.PromotionTarget;
-import com.dance.street.game.engine.common.RuleConfigHolder;
-import com.dance.street.game.engine.common.RuleConfigParser;
-import com.dance.street.game.engine.common.ScorePublishState;
-import com.dance.street.game.engine.common.ScoringConfig;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.MatchFormat;
-import com.dance.street.game.engine.common.enums.AggregateRuleEnum;
-import com.dance.street.game.engine.common.enums.StageModeEnum;
-import com.dance.street.game.engine.scoring.ScoreAggregator;
+import com.dance.street.game.stage.AbstractStage;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.common.DimensionConfig;
+import com.dance.street.game.common.PromotionTarget;
+import com.dance.street.game.common.RuleConfigHolder;
+import com.dance.street.game.common.RuleConfigParser;
+import com.dance.street.game.common.ScorePublishState;
+import com.dance.street.game.common.ScoringConfig;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.MatchFormat;
+import com.dance.street.game.common.enums.AggregateRuleEnum;
+import com.dance.street.game.common.enums.StageModeEnum;
+import com.dance.street.game.common.ScoreAggregator;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -83,7 +82,7 @@ public class TMatchServiceImpl implements ITMatchService {
     private final TStageMapper stageMapper;
     private final ITRefereeStageService refereeStageService;
     /** 海选晋级人数展示口径(与结算同一套) */
-    private final AuditionAdvanceInfoSupport auditionAdvanceInfoSupport;
+    private final AuditionStage auditionStage;
 
     /**
      * 查询比赛场次
@@ -282,7 +281,7 @@ public class TMatchServiceImpl implements ITMatchService {
             // 整场胜负是否已定 + 当前局是否还在进行(提前确认可与"继续判下一局"并存)
             vo.setSeriesWinnerSide(leftWins >= fmt.requiredWins() ? "LEFT"
                 : rightWins >= fmt.requiredWins() ? "RIGHT" : null);
-            TMatchRound currentRound = MatchRoundLocator.pickCurrent(roundList, vo.getStatus());
+            TMatchRound currentRound = AbstractStage.pickCurrentRound(roundList, vo.getStatus());
             vo.setCurrentGame(currentRound == null || currentRound.getRoundSequence() == null
                 ? 1 : currentRound.getRoundSequence().intValue());
             vo.setCurrentRoundGaming(currentRound != null
@@ -757,7 +756,7 @@ public class TMatchServiceImpl implements ITMatchService {
             vo.setTiebreakMode(mode);
             if ("MANUAL".equals(mode)) {
                 TMatch m = matchById.get(vo.getId());
-                vo.setDesignatedAdvanceIds(AuditionTiebreakResult.read(m == null ? null : m.getResultJson()));
+                vo.setDesignatedAdvanceIds(AuditionStage.readTiebreakResult(m == null ? null : m.getResultJson()));
             }
         }
     }
@@ -787,8 +786,8 @@ public class TMatchServiceImpl implements ITMatchService {
                 continue;
             }
             List<TMatch> stageMatches = stageMatchesByStage.getOrDefault(stage.getId(), List.of());
-            Map<Long, Integer> advanceByMatch = auditionAdvanceInfoSupport.matchAdvanceCounts(stage, stageMatches);
-            int stageTotal = auditionAdvanceInfoSupport.stageAdvanceCount(stage);
+            Map<Long, Integer> advanceByMatch = auditionStage.matchAdvanceCounts(stage, stageMatches);
+            int stageTotal = auditionStage.stageAdvanceCount(stage);
             Map<Long, TMatch> matchById = stageMatches.stream()
                 .collect(Collectors.toMap(TMatch::getId, m -> m, (a, b) -> a));
             for (TMatchVo vo : matches) {
@@ -798,7 +797,7 @@ public class TMatchServiceImpl implements ITMatchService {
                 vo.setStageAdvanceCount(stageTotal);
                 vo.setAdvanceCount(advanceByMatch.getOrDefault(vo.getId(), 0));
                 TMatch m = vo.getId() == null ? null : matchById.get(vo.getId());
-                vo.setTiebreakerRound(m == null ? null : auditionAdvanceInfoSupport.tiebreakerRoundName(m));
+                vo.setTiebreakerRound(m == null ? null : auditionStage.tiebreakerRoundName(m));
             }
         }
     }

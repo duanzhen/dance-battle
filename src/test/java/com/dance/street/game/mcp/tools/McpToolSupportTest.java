@@ -59,7 +59,7 @@ class McpToolSupportTest {
                 .map(item -> item.get("type")).toList());
 
         var matchProperties = (Map<String, Object>) new McpMatchTools(
-            null, null, null, null, null).definition().inputSchema().get("properties");
+            null, null, null, null, null, null, null).definition().inputSchema().get("properties");
         Map<String, Object> currentCompetitor =
             (Map<String, Object>) matchProperties.get("currentCompetitorId");
         assertTrue(((List<Map<String, Object>>) currentCompetitor.get("anyOf")).stream()

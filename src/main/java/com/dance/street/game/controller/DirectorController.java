@@ -17,13 +17,17 @@ import com.dance.street.game.domain.vo.ScoreDetailWidgetVo;
 import com.dance.street.game.domain.vo.TTournamentVo;
 import com.dance.street.game.domain.vo.WidgetScoreDetailTargetVo;
 import com.dance.street.game.interceptor.DirectorAuthInterceptor;
-import com.dance.street.game.service.ITMatchResultService;
+import com.dance.street.game.match.MatchExecutionService;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITMatchService;
 import com.dance.street.game.service.ITCompetitorService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
 import com.dance.street.game.service.ITTournamentService;
+import com.dance.street.game.service.impl.MatchCurrentCompetitorStore;
 import com.dance.street.game.service.impl.WidgetScoreDetailService;
+import com.dance.street.game.stage.arena.ArenaStage;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.freematch.FreeMatchStage;
+import com.dance.street.game.stage.StageService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
@@ -48,11 +52,15 @@ import java.util.Objects;
 public class DirectorController {
 
     private final ITTournamentService tournamentService;
-    private final ITStageService stageService;
+    private final StageService stageService;
+    private final StageRosterService rosterService;
+    private final ArenaStage arenaStage;
+    private final AuditionStage auditionStage;
+    private final FreeMatchStage freeMatchStage;
+    private final MatchCurrentCompetitorStore currentCompetitorStore;
     private final ITMatchService matchService;
     private final ITCompetitorService competitorService;
-    private final ITStageLifecycleService stageLifecycleService;
-    private final ITMatchResultService matchResultService;
+    private final MatchExecutionService matchResultService;
     private final WidgetScoreDetailService widgetScoreDetailService;
 
     /**
@@ -76,10 +84,6 @@ public class DirectorController {
         TStageBo bo = new TStageBo();
         bo.setTournamentId(tournamentId);
         List<TStageVo> stages = stageService.queryList(bo);
-        boolean skipConfirm = stageLifecycleService.isAutoConfirmAdvancement(tournament.getId());
-        for (TStageVo s : stages) {
-            s.setSkipConfirm(skipConfirm);
-        }
         stageService.fillAwaitingAdvancement(stages);
         return R.ok(stages);
     }
@@ -87,17 +91,16 @@ public class DirectorController {
     /**
      * 跳过中间态确认(仅开启「跳过中间态确认阶段」配置时可用):
      * MC 导播台开始赛段时弹窗确认后调用,把<b>本赛段自己的</b>中间层名单整单物化。
-     * 中间态属于本赛段,装配只读本赛段的来源组规则与中间层行,与其他赛段无关。
      */
     @Log(title = "导播台确认晋级", businessType = BusinessType.UPDATE)
     @PostMapping("/stage/{id}/advance")
     public R<Integer> advanceStage(@PathVariable("id") Long id, HttpServletRequest request) {
         TTournamentVo tournament = currentTournament(request);
         assertStageInTournament(tournament, id);
-        if (!stageLifecycleService.isAutoConfirmAdvancement(tournament.getId())) {
+        if (!stageService.isAutoConfirmAdvancement(tournament.getId())) {
             throw new ServiceException("未开启「跳过中间态确认阶段」配置,请先在管理端中间态确认晋级");
         }
-        return R.ok(stageLifecycleService.confirmStageRoster(id));
+        return R.ok(rosterService.applyRoster(id));
     }
 
     /**
@@ -120,21 +123,18 @@ public class DirectorController {
     @PutMapping("/stage/{id}/start")
     public R<Void> startStage(@PathVariable("id") Long id, HttpServletRequest request) {
         assertStageInTournament(currentTournament(request), id);
-        stageLifecycleService.startStage(id);
+        stageService.startStage(id);
         return R.ok();
     }
 
     /**
      * 完成赛段:GAMING→SETTLED。
-     *
-     * <p>不能结束时返回 {@code completed=false} + {@code message}(如海选产生二海),
-     * 不算错误;导播台据此前置提示并保持赛段进行中。</p>
      */
     @Log(title = "导播台完成赛段", businessType = BusinessType.UPDATE)
     @PutMapping("/stage/{id}/complete")
     public R<StageCompleteVo> completeStage(@PathVariable("id") Long id, HttpServletRequest request) {
         assertStageInTournament(currentTournament(request), id);
-        return R.ok(stageLifecycleService.completeStage(id));
+        return R.ok(stageService.completeStage(id));
     }
 
     /**
@@ -144,7 +144,7 @@ public class DirectorController {
     @PostMapping("/stage/{id}/reset-to-draft")
     public R<Void> resetStageToDraft(@PathVariable("id") Long id, HttpServletRequest request) {
         assertStageInTournament(currentTournament(request), id);
-        stageLifecycleService.resetStageToDraft(id);
+        stageService.resetStageToDraft(id);
         return R.ok();
     }
 
@@ -155,7 +155,7 @@ public class DirectorController {
     @PostMapping("/stage/{id}/arena-next")
     public R<Void> arenaNext(@PathVariable("id") Long id, HttpServletRequest request) {
         assertStageInTournament(currentTournament(request), id);
-        stageLifecycleService.startNextArenaMatch(id);
+        arenaStage.startNextArenaMatch(id);
         return R.ok();
     }
 
@@ -169,22 +169,17 @@ public class DirectorController {
                                      @RequestParam Long competitorId,
                                      HttpServletRequest request) {
         assertStageInTournament(currentTournament(request), id);
-        stageLifecycleService.tempWithdrawArenaCompetitor(id, competitorId);
+        arenaStage.tempWithdrawArenaCompetitor(id, competitorId);
         return R.ok();
     }
 
     /**
      * 擂台赛总览:轮转队列(含每人积分)与当前对决。
-     *
-     * <p>MC 导播台此前只能借用管理端 {@code GET /game/stage/{id}/arena-overview}
-     * ({@code @SaCheckPermission})来读擂台队列:手机端只带导播 authKey、没有管理员 JWT,
-     * 该请求会 401,而管理端响应拦截器见到 401 就弹「登录状态已过期」,把现场页面挡掉。
-     * 这里提供导播 authKey 认证的同口径读接口,并校验赛段确属当前凭证赛事。</p>
      */
     @GetMapping("/stage/{id}/arena-overview")
     public R<ArenaOverviewVo> arenaOverview(@PathVariable("id") Long id, HttpServletRequest request) {
         assertStageInTournament(currentTournament(request), id);
-        return R.ok(stageLifecycleService.getArenaOverview(id));
+        return R.ok(arenaStage.getArenaOverview(id));
     }
 
     /**
@@ -207,7 +202,7 @@ public class DirectorController {
                                    @Validated @RequestBody FreeMatchBo bo,
                                    HttpServletRequest request) {
         assertStageInTournament(currentTournament(request), id);
-        return R.ok(stageLifecycleService.createFreeMatch(id, bo.getCompetitorAId(), bo.getCompetitorBId()));
+        return R.ok(freeMatchStage.createFreeMatch(id, bo.getCompetitorAId(), bo.getCompetitorBId()));
     }
 
     /**
@@ -217,7 +212,7 @@ public class DirectorController {
     @DeleteMapping("/match/{id}/free-match")
     public R<Void> deleteFreeMatch(@PathVariable("id") Long id, HttpServletRequest request) {
         assertMatchInTournament(currentTournament(request), id);
-        stageLifecycleService.deleteFreeMatch(id);
+        freeMatchStage.deleteFreeMatch(id);
         return R.ok();
     }
 
@@ -230,7 +225,7 @@ public class DirectorController {
                                                @RequestBody FreeMatchAdvanceBo bo,
                                                HttpServletRequest request) {
         assertStageInTournament(currentTournament(request), id);
-        return R.ok(stageLifecycleService.selectFreeMatchAdvancers(id, bo.getCompetitorIds()));
+        return R.ok(freeMatchStage.selectFreeMatchAdvancers(id, bo.getCompetitorIds()));
     }
 
     /**
@@ -332,7 +327,7 @@ public class DirectorController {
                                             @RequestBody(required = false) com.dance.street.game.domain.bo.TiebreakAdvanceBo bo,
                                             HttpServletRequest request) {
         assertMatchInTournament(currentTournament(request), id);
-        matchResultService.designateAuditionTiebreakAdvance(id, bo == null ? null : bo.getCompetitorIds());
+        auditionStage.designateTiebreakAdvance(id, bo == null ? null : bo.getCompetitorIds());
         return R.ok();
     }
 
@@ -348,7 +343,7 @@ public class DirectorController {
         assertMatchInTournament(currentTournament(request), id);
         Object cid = body.get("competitorId");
         Long competitorId = cid == null ? null : Long.valueOf(cid.toString());
-        stageLifecycleService.setMatchCurrentCompetitor(id, competitorId);
+        currentCompetitorStore.setMatchCurrentCompetitor(id, competitorId);
         return R.ok();
     }
 
@@ -356,7 +351,7 @@ public class DirectorController {
     @GetMapping("/match/{id}/current-competitor")
     public R<Long> getCurrentCompetitor(@PathVariable("id") Long id, HttpServletRequest request) {
         assertMatchInTournament(currentTournament(request), id);
-        return R.ok(stageLifecycleService.getMatchCurrentCompetitor(id));
+        return R.ok(currentCompetitorStore.getMatchCurrentCompetitor(id));
     }
 
     /**

@@ -10,18 +10,17 @@ import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,10 +69,10 @@ class KnockoutTopByeChainE2ETest {
     @Autowired private TMatchMapper matchMapper;
     @Autowired private TMatchParticipantMapper participantMapper;
     @Autowired private TStageMapper stageMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private MatchExecutionService matchResultService;
+    @Autowired private StageRosterService rosterEntryStore;
+    @Autowired private StageRosterService rosterConfirmationService;
 
     @Test
     void topByesRunThroughWholeKnockoutChain() {
@@ -91,7 +90,7 @@ class KnockoutTopByeChainE2ETest {
         }
 
         // 第 1 段:入口赛段不需要确认名单,直接开赛
-        lifecycleService.startStage(first.getId());
+        stageService.startStage(first.getId());
         List<TMatch> firstMatches = matchesOf(first.getId());
         assertEquals(16, firstMatches.size(), "32 签表首轮 16 场");
         long doubleByes = firstMatches.stream().filter(m -> realParts(m.getId()).isEmpty()).count();
@@ -103,8 +102,8 @@ class KnockoutTopByeChainE2ETest {
         // 顶部轮空留下的名次空洞,要原样带到下一段(座位是位置,不压紧)
         Long secondId = stageMapper.selectById(first.getId()).getNextStageId();
         assertNotNull(secondId);
-        assertEquals(12, rosterService.applyRoster(secondId, null));
-        List<TStageRosterEntry> secondRows = rosterService.entriesOf(secondId);
+        assertEquals(12, rosterConfirmationService.applyRoster(secondId));
+        List<TStageRosterEntry> secondRows = rosterEntryStore.entriesOf(secondId);
         assertEquals(16, secondRows.size(), "16 强仍是 16 个座位");
         // 谁坐在哪个座位 = 上一段那场比赛的名次(displayRow+1);轮空场次没人晋级,它们的名次座位保持空着
         java.util.Set<Long> expectSeats = firstMatches.stream()
@@ -126,7 +125,7 @@ class KnockoutTopByeChainE2ETest {
             TStage stage = stageMapper.selectById(stageId);
             assertNotNull(stage);
             if (!Long.valueOf(1L).equals(stage.getRosterApplied())) {
-                rosterService.applyRoster(stageId, null);
+                rosterConfirmationService.applyRoster(stageId);
             }
             judgeAndComplete(stageId);
             stageId = stageMapper.selectById(stageId).getNextStageId();
@@ -149,7 +148,7 @@ class KnockoutTopByeChainE2ETest {
     private void judgeAndComplete(Long stageId) {
         // 第 1 段在用例里已先开赛(要断言签表形状),这里只在还是草稿时补开赛
         if (StageConstants.STAGE_DRAFT.equals(stageMapper.selectById(stageId).getStatus())) {
-            lifecycleService.startStage(stageId);
+            stageService.startStage(stageId);
         }
         // 中间态口径:本段名单来源已结算,空座位只该是"轮空",不该再有"待定"
         List<Long> matchIds = matchesOf(stageId).stream().map(TMatch::getId).toList();
@@ -174,14 +173,14 @@ class KnockoutTopByeChainE2ETest {
             bo.setOutcomes(outcomes);
             matchResultService.submitResult(bo);
         }
-        lifecycleService.completeStage(stageId);
+        stageService.completeStage(stageId);
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stageId).getStatus(),
             "赛段应正常结束");
         assertEquals(0, matchesOf(stageId).stream()
                 .filter(m -> !StageConstants.MATCH_SETTLED.equals(m.getStatus())).count(),
             "结束后不该还有未结算场次");
-        assertTrue(rosterService.entriesOf(stageId).isEmpty()
-                || rosterService.entriesOf(stageId).stream().allMatch(e ->
+        assertTrue(rosterEntryStore.entriesOf(stageId).isEmpty()
+                || rosterEntryStore.entriesOf(stageId).stream().allMatch(e ->
                     RosterConstants.ENTRY_STATUS_READY.equals(e.getStatus())),
             "本段中间层(如有)来源已结算,行状态应为 READY");
     }

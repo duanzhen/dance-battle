@@ -8,12 +8,13 @@ import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageConfigBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.RuleConfigParser;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.RuleConfigParser;
+import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchRefereeMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
+import com.dance.street.game.stage.StageService;
 import org.dromara.common.sse.core.TournamentEventSseEmitterManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -133,7 +134,7 @@ class StageConfigSseNotifyTest {
     @Autowired
     private TStageMapper stageMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
 
     /** 淘汰赛:knockout.publishMode 在 裁判判罚(AUTO) 与 导播台判定(DIRECTOR) 之间来回切都要推。 */
     @Test

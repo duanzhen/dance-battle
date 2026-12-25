@@ -2,10 +2,34 @@
   "types": [],
   "lambdaCapturingTypes": [
     {
-      "name": "com.dance.street.game.controller.DirectorController"
+      "name": "com.dance.street.game.config.NativeRuntimeHints"
     },
     {
-      "name": "com.dance.street.game.controller.RefereeMatchController"
+      "name": "com.dance.street.game.match.MatchExecutionService"
+    },
+    {
+      "name": "com.dance.street.game.roster.RosterEntries"
+    },
+    {
+      "name": "com.dance.street.game.roster.RosterGroups"
+    },
+    {
+      "name": "com.dance.street.game.roster.RosterOverrides"
+    },
+    {
+      "name": "com.dance.street.game.roster.RosterProjector"
+    },
+    {
+      "name": "com.dance.street.game.roster.StageRosterService"
+    },
+    {
+      "name": "com.dance.street.game.service.RefereeSseNotifier"
+    },
+    {
+      "name": "com.dance.street.game.service.impl.MatchCurrentCompetitorStore"
+    },
+    {
+      "name": "com.dance.street.game.service.impl.RefereeMatchServiceImpl"
     },
     {
       "name": "com.dance.street.game.service.impl.TCompetitorMemberServiceImpl"
@@ -18,9 +42,6 @@
     },
     {
       "name": "com.dance.street.game.service.impl.TMatchRefereeServiceImpl"
-    },
-    {
-      "name": "com.dance.street.game.service.impl.TMatchResultServiceImpl"
     },
     {
       "name": "com.dance.street.game.service.impl.TMatchRoundServiceImpl"
@@ -41,25 +62,61 @@
       "name": "com.dance.street.game.service.impl.TRoundScoreServiceImpl"
     },
     {
-      "name": "com.dance.street.game.service.impl.TScoredMatchServiceImpl"
-    },
-    {
-      "name": "com.dance.street.game.service.impl.TStageLifecycleServiceImpl"
-    },
-    {
-      "name": "com.dance.street.game.service.impl.TStageRosterServiceImpl"
-    },
-    {
-      "name": "com.dance.street.game.service.impl.TStageServiceImpl"
-    },
-    {
       "name": "com.dance.street.game.service.impl.TTournamentServiceImpl"
     },
     {
       "name": "com.dance.street.game.service.impl.TVisSceneServiceImpl"
     },
     {
+      "name": "com.dance.street.game.service.impl.TVisScreenServiceImpl"
+    },
+    {
       "name": "com.dance.street.game.service.impl.TVisWidgetServiceImpl"
+    },
+    {
+      "name": "com.dance.street.game.service.impl.WidgetScoreDetailService"
+    },
+    {
+      "name": "com.dance.street.game.stage.AbstractBattleStage"
+    },
+    {
+      "name": "com.dance.street.game.stage.AbstractStage"
+    },
+    {
+      "name": "com.dance.street.game.stage.StageChain"
+    },
+    {
+      "name": "com.dance.street.game.stage.StageCheckInService"
+    },
+    {
+      "name": "com.dance.street.game.stage.StageFlowQuery"
+    },
+    {
+      "name": "com.dance.street.game.stage.StageService"
+    },
+    {
+      "name": "com.dance.street.game.stage.arena.ArenaStage"
+    },
+    {
+      "name": "com.dance.street.game.stage.audition.AuditionResultQuery"
+    },
+    {
+      "name": "com.dance.street.game.stage.audition.AuditionSettler"
+    },
+    {
+      "name": "com.dance.street.game.stage.audition.AuditionStage"
+    },
+    {
+      "name": "com.dance.street.game.stage.freematch.FreeMatchStage"
+    },
+    {
+      "name": "com.dance.street.game.stage.knockout.KnockoutStage"
+    },
+    {
+      "name": "com.dance.street.game.stage.rank.RankResultQuery"
+    },
+    {
+      "name": "com.dance.street.game.stage.rank.RankStage"
     }
   ]
 }

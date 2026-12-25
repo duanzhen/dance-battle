@@ -2,7 +2,7 @@ package com.dance.street.game.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import com.dance.street.game.engine.common.SnowflakeJson;
+import com.dance.street.game.common.SnowflakeJson;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.ToStringSerializer;
 

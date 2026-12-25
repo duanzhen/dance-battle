@@ -10,8 +10,8 @@ import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.SeedOrderBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchRefereeMapper;
@@ -22,8 +22,9 @@ import com.dance.street.game.mapper.TMatchRoundMapper;
 import com.dance.street.game.mapper.TRoundScoreMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.stage.audition.AuditionStage;
+import com.dance.street.game.stage.StageCheckInService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -88,9 +89,11 @@ class CheckInFlowTest {
     @Autowired
     private TMatchRefereeMapper matchRefereeMapper;
     @Autowired
-    private ITStageService stageService;
+    private StageService stageService;
     @Autowired
-    private ITStageLifecycleService lifecycleService;
+    private StageCheckInService perCompetitorCheckInService;
+    @Autowired
+    private AuditionStage auditionCircleService;
 
     private Long newTournament(String name) {
         TTournament t = new TTournament();
@@ -174,7 +177,7 @@ class CheckInFlowTest {
     private Long checkInByNumber(Long tid, Long stageId, String name, int number, List<TMatch> circles) {
         Long cid = insertPending(tid, stageId, name, String.valueOf(number));
         int idx = Math.floorMod(number - 1, circles.size());
-        lifecycleService.appendStageCompetitor(stageId, cid, circles.get(idx).getId());
+        perCompetitorCheckInService.appendStageCompetitor(stageId, cid, circles.get(idx).getId());
         return cid;
     }
 
@@ -194,14 +197,14 @@ class CheckInFlowTest {
         TStageVo stage = newAuditionStage(tid, "海选", 2, 2);
 
         // 抽号页打开时按配置预建空圈
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circleMatches(stage.getId());
         assertEquals(2, circles.size(), "应按配置预建 2 个空圈");
         assertEquals("ZONE-1", circles.get(0).getDisplayZone());
         assertEquals("ZONE-2", circles.get(1).getDisplayZone());
         assertEquals(0, participantsOf(circles.get(0).getId()).size(), "预建圈应为空");
         // 幂等:重复调用不新增圈
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         assertEquals(2, circleMatches(stage.getId()).size(), "重复调用应幂等");
 
         List<Long> ids = new ArrayList<>();
@@ -245,15 +248,15 @@ class CheckInFlowTest {
 
         Long first = insertPending(tid, stage.getId(), "选手1", "1");
         ServiceException ex = assertThrows(ServiceException.class,
-            () -> lifecycleService.appendStageCompetitor(stage.getId(), first, null, 2),
+            () -> perCompetitorCheckInService.appendStageCompetitor(stage.getId(), first, null, 2),
             "没有圈时不允许签到");
         assertTrue(ex.getMessage().contains("尚未建立圈场次"),
             "应提示先创建圈,实际: " + ex.getMessage());
         assertEquals(0, circleMatches(stage.getId()).size(), "被拒时不应顺手建圈");
 
         // 先建好空圈,再按目标圈落位
-        lifecycleService.ensureAuditionCircles(stage.getId());
-        lifecycleService.appendStageCompetitor(stage.getId(), first, null, 2);
+        auditionCircleService.ensureCircles(stage.getId());
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), first, null, 2);
 
         List<TMatch> circles = circleMatches(stage.getId());
         assertEquals(2, circles.size(), "应预建 2 个空圈");
@@ -268,7 +271,7 @@ class CheckInFlowTest {
     void relocateMovesCompetitorByNewNumber() {
         Long tid = newTournament("改号改圈");
         TStageVo stage = newAuditionStage(tid, "海选", 2, 2);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circleMatches(stage.getId());
         List<Long> ids = new ArrayList<>();
         for (int i = 1; i <= 4; i++) {
@@ -284,7 +287,7 @@ class CheckInFlowTest {
         upd.setNumber("5");
         competitorMapper.updateById(upd);
         // 后端不再按号码推导圈位:由调用方按新号码算出目标圈(5 → 第 1 圈)并显式传入
-        lifecycleService.relocateCheckInCompetitor(stage.getId(), moved, circles.get(0).getId());
+        perCompetitorCheckInService.relocateCheckInCompetitor(stage.getId(), moved, circles.get(0).getId());
 
         circles = circleMatches(stage.getId());
         assertEquals(1, circleCountOf(stage.getId(), moved), "改圈后仍应只挂一个圈");
@@ -304,7 +307,7 @@ class CheckInFlowTest {
     void removeCheckInRenumbersRemainingSlots() {
         Long tid = newTournament("解除签到");
         TStageVo stage = newAuditionStage(tid, "海选", 2, 2);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circleMatches(stage.getId());
         List<Long> ids = new ArrayList<>();
         for (int i = 1; i <= 4; i++) {
@@ -315,7 +318,7 @@ class CheckInFlowTest {
                 .anyMatch(p -> victim.equals(p.getCompetitorId())),
             "前置条件:4 号选手在第 2 圈");
 
-        lifecycleService.removeCheckInCompetitor(stage.getId(), victim);
+        perCompetitorCheckInService.removeCheckInCompetitor(stage.getId(), victim);
 
         assertEquals(0, circleCountOf(stage.getId(), victim), "解除后不应再挂在任何圈");
         circles = circleMatches(stage.getId());
@@ -333,7 +336,7 @@ class CheckInFlowTest {
     void scoredCompetitorCannotBeMovedOrRemoved() {
         Long tid = newTournament("已打分不可改签到");
         TStageVo stage = newAuditionStage(tid, "海选", 2, 2);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circleMatches(stage.getId());
         List<Long> ids = new ArrayList<>();
         for (int i = 1; i <= 4; i++) {
@@ -355,13 +358,13 @@ class CheckInFlowTest {
         roundScoreMapper.insert(score);
 
         ServiceException removeEx = assertThrows(ServiceException.class,
-            () -> lifecycleService.removeCheckInCompetitor(stage.getId(), scored),
+            () -> perCompetitorCheckInService.removeCheckInCompetitor(stage.getId(), scored),
             "已打分的选手不允许解除签到");
         assertTrue(removeEx.getMessage().contains("已有打分记录"),
             "应说明原因是已打分,实际: " + removeEx.getMessage());
 
         ServiceException moveEx = assertThrows(ServiceException.class,
-            () -> lifecycleService.relocateCheckInCompetitor(stage.getId(), scored, circles.get(0).getId()),
+            () -> perCompetitorCheckInService.relocateCheckInCompetitor(stage.getId(), scored, circles.get(0).getId()),
             "已打分的选手不允许改圈");
         assertTrue(moveEx.getMessage().contains("已有打分记录"),
             "应说明原因是已打分,实际: " + moveEx.getMessage());
@@ -378,15 +381,15 @@ class CheckInFlowTest {
     void resetEntryAuditionKeepsEntriesAndRound() {
         Long tid = newTournament("入口海选撤销");
         TStageVo stage = newAuditionStage(tid, "海选", 2, 2);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<Long> ids = new ArrayList<>();
         List<TMatch> circles = circleMatches(stage.getId());
         for (int i = 1; i <= 4; i++) {
             ids.add(checkInByNumber(tid, stage.getId(), "选手" + i, i, circles));
         }
         bindRefereeToCircles(stage.getId());
-        lifecycleService.startStage(stage.getId());
-        lifecycleService.resetStageToDraft(stage.getId());
+        stageService.startStage(stage.getId());
+        stageService.resetStageToDraft(stage.getId());
 
         for (TMatch c : circles) {
             assertEquals(1, matchRoundMapper.selectCount(Wrappers.<TMatchRound>lambdaQuery()
@@ -397,7 +400,7 @@ class CheckInFlowTest {
 
         // 撤销后补签:只追加参赛行,不新增回合 -> MC/裁判读到的名单不再只剩新人
         Long late = insertPending(tid, stage.getId(), "撤销后补签", "9");
-        lifecycleService.appendStageCompetitor(stage.getId(), late, circles.get(0).getId());
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), late, circles.get(0).getId());
         assertEquals(1, matchRoundMapper.selectCount(Wrappers.<TMatchRound>lambdaQuery()
             .eq(TMatchRound::getMatchId, circles.get(0).getId())), "补签不应再建回合");
         assertEquals(3, participantsOf(circles.get(0).getId()).size(), "补签不该把圈里原有的人弄丢");
@@ -408,23 +411,23 @@ class CheckInFlowTest {
     void explicitTargetCircleIsValidated() {
         Long tid = newTournament("指定落圈");
         TStageVo stage = newAuditionStage(tid, "海选", 2, 2);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circleMatches(stage.getId());
 
         Long cid = insertPending(tid, stage.getId(), "选手9", "9");
-        lifecycleService.appendStageCompetitor(stage.getId(), cid, circles.get(1).getId());
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), cid, circles.get(1).getId());
         assertTrue(participantsOf(circles.get(1).getId()).stream()
                 .anyMatch(p -> cid.equals(p.getCompetitorId())),
             "应落入手动指定的第 2 圈");
 
         // 已在场次中的选手再次签到:不重复挂载
-        lifecycleService.appendStageCompetitor(stage.getId(), cid, circles.get(0).getId());
+        perCompetitorCheckInService.appendStageCompetitor(stage.getId(), cid, circles.get(0).getId());
         assertEquals(1, circleCountOf(stage.getId(), cid), "重复签到不应重复挂载");
 
         // 目标圈不存在 → 报错
         Long other = insertPending(tid, stage.getId(), "选手10", "10");
         ServiceException ex = assertThrows(ServiceException.class,
-            () -> lifecycleService.appendStageCompetitor(stage.getId(), other, 999999L),
+            () -> perCompetitorCheckInService.appendStageCompetitor(stage.getId(), other, 999999L),
             "不存在的目标圈应被拒绝");
         assertTrue(ex.getMessage().contains("目标圈场次不存在"),
             "应说明目标圈不合法,实际: " + ex.getMessage());
@@ -443,25 +446,25 @@ class CheckInFlowTest {
         SeedOrderBo bo = new SeedOrderBo();
         bo.setStageId(stage.getId());
         bo.setCompetitorIds(List.of(ids.get(2), ids.get(0), ids.get(1)));
-        assertEquals(3, lifecycleService.setSeedOrder(bo), "应写入 3 个种子位");
+        assertEquals(3, stageService.setSeedOrder(bo), "应写入 3 个种子位");
         assertEquals(Long.valueOf(1L), competitorMapper.selectById(ids.get(2)).getSeedRank());
         assertEquals(Long.valueOf(2L), competitorMapper.selectById(ids.get(0)).getSeedRank());
         assertEquals(Long.valueOf(3L), competitorMapper.selectById(ids.get(1)).getSeedRank());
 
         // 签到落圈(单圈也要显式指定):单圈落圈不提前锁名单(留出加外卡/排位窗口),
         // 名单在开赛时初始化并锁定
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circleMatches(stage.getId());
         assertEquals(1, circles.size(), "单圈应按配置预建 1 个圈");
         for (Long cid : ids) {
-            lifecycleService.appendStageCompetitor(stage.getId(), cid, circles.get(0).getId());
+            perCompetitorCheckInService.appendStageCompetitor(stage.getId(), cid, circles.get(0).getId());
         }
         assertEquals(0L, stageMapper.selectById(stage.getId()).getIsInitialized(),
             "单圈落圈不应提前锁定名单");
         bindRefereeToCircles(stage.getId());
-        lifecycleService.startStage(stage.getId());
+        stageService.startStage(stage.getId());
         assertEquals(1L, stageMapper.selectById(stage.getId()).getIsInitialized(), "开赛时应初始化");
-        assertThrows(ServiceException.class, () -> lifecycleService.setSeedOrder(bo),
+        assertThrows(ServiceException.class, () -> stageService.setSeedOrder(bo),
             "已初始化的赛段不允许再调整种子顺序");
     }
 
@@ -470,12 +473,12 @@ class CheckInFlowTest {
     void multiCircleRequiresExplicitTargetButSingleCircleAutoAttaches() {
         Long tid = newTournament("后端不决定圈位");
         TStageVo stage = newAuditionStage(tid, "海选", 2, 2);
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         assertEquals(2, circleMatches(stage.getId()).size(), "应预建 2 个空圈");
 
         Long cid = insertPending(tid, stage.getId(), "选手1", "1");
         ServiceException ex = assertThrows(ServiceException.class,
-            () -> lifecycleService.appendStageCompetitor(stage.getId(), cid),
+            () -> perCompetitorCheckInService.appendStageCompetitor(stage.getId(), cid),
             "多圈海选未指定目标圈应报错");
         assertTrue(ex.getMessage().contains("请指定落圈"),
             "应说明需要由调用方指定圈子,实际: " + ex.getMessage());
@@ -484,12 +487,12 @@ class CheckInFlowTest {
         // 单圈海选:唯一合法落点,不传圈参数时自动挂入。
         Long tid2 = newTournament("单圈无需指定");
         TStageVo single = newAuditionStage(tid2, "海选", 1, 2);
-        lifecycleService.ensureAuditionCircles(single.getId());
+        auditionCircleService.ensureCircles(single.getId());
         List<TMatch> singleCircles = circleMatches(single.getId());
         assertEquals(1, singleCircles.size(), "单圈应按配置预建 1 个圈");
 
         Long only = insertPending(tid2, single.getId(), "选手2", "2");
-        lifecycleService.appendStageCompetitor(single.getId(), only);
+        perCompetitorCheckInService.appendStageCompetitor(single.getId(), only);
         assertEquals(1, circleCountOf(single.getId(), only), "单圈应自动挂入唯一圈");
     }
 
@@ -512,7 +515,7 @@ class CheckInFlowTest {
             + "\"circleAdvanceCounts\":[2,1]}");
         TStageVo stage = stageService.insertByBo(bo);
 
-        lifecycleService.ensureAuditionCircles(stage.getId());
+        auditionCircleService.ensureCircles(stage.getId());
         List<TMatch> circles = circleMatches(stage.getId());
         assertEquals(2, circles.size(), "应预建 2 个空圈");
 
@@ -521,7 +524,7 @@ class CheckInFlowTest {
         for (int i = 1; i <= 3; i++) {
             Long cid = insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i));
             ids.add(cid);
-            lifecycleService.appendStageCompetitor(stage.getId(), cid, circles.get(1).getId());
+            perCompetitorCheckInService.appendStageCompetitor(stage.getId(), cid, circles.get(1).getId());
         }
 
         circles = circleMatches(stage.getId());

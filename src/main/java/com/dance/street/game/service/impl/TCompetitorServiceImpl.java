@@ -19,7 +19,7 @@ import com.dance.street.game.domain.TPlayer;
 import com.dance.street.game.domain.TCompetitorMember;
 import com.dance.street.game.domain.TMatchParticipant;
 import com.dance.street.game.domain.TStage;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TCompetitorMemberMapper;
 import com.dance.street.game.mapper.TPlayerMapper;
@@ -27,7 +27,7 @@ import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.service.ITCompetitorService;
 import com.dance.street.game.service.TournamentEventNotifier;
-import com.dance.street.game.engine.common.StageConstants;
+import com.dance.street.game.common.StageConstants;
 import org.dromara.common.core.exception.ServiceException;
 import org.springframework.transaction.annotation.Transactional;
 

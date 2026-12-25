@@ -14,18 +14,16 @@ import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageRosterOverrideBo;
 import com.dance.street.game.domain.bo.TStageRosterRemoveBo;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.engine.common.RosterConstants;
-import com.dance.street.game.engine.common.StageConstants;
-import com.dance.street.game.engine.common.enums.OutcomeStatusEnum;
+import com.dance.street.game.common.RosterConstants;
+import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.mapper.TTournamentMapper;
-import com.dance.street.game.service.ITMatchResultService;
-import com.dance.street.game.service.ITStageLifecycleService;
-import com.dance.street.game.service.ITStageRosterService;
-import com.dance.street.game.service.ITStageService;
+import com.dance.street.game.stage.StageService;
+import com.dance.street.game.match.MatchExecutionService;
 import org.dromara.common.core.exception.ServiceException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -76,10 +74,10 @@ class RosterOverrideOpsTest {
     @Autowired private TMatchMapper matchMapper;
     @Autowired private TMatchParticipantMapper participantMapper;
     @Autowired private TStageMapper stageMapper;
-    @Autowired private ITStageService stageService;
-    @Autowired private ITStageLifecycleService lifecycleService;
-    @Autowired private ITMatchResultService matchResultService;
-    @Autowired private ITStageRosterService rosterService;
+    @Autowired private StageService stageService;
+    @Autowired private MatchExecutionService matchResultService;
+    @Autowired private StageRosterService rosterEntryStore;
+    @Autowired private StageRosterService rosterOverrideService;
 
     /** 单入口淘汰赛:半决赛(4→2)已结算,决赛名单里两名晋级者已自动落座。 */
     private record Fixture(TStageVo finals, TStageVo semi, Long adv1, Long adv2) {
@@ -94,18 +92,18 @@ class RosterOverrideOpsTest {
         List<TMatch> matches = matchesOf(semi.getId());
         Long a1 = judgeLeftWin(matches.get(0));
         Long a2 = judgeLeftWin(matches.get(1));
-        lifecycleService.completeStage(semi.getId());
+        stageService.completeStage(semi.getId());
         return new Fixture(finals, semi, a1, a2);
     }
 
     private TStageRosterEntry entryOfSource(Long stageId, Long sourceCompetitorId) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> Objects.equals(e.getSourceCompetitorId(), sourceCompetitorId))
             .findFirst().orElse(null);
     }
 
     private TStageRosterEntry entryOfGuest(Long stageId, String guestName) {
-        return rosterService.entriesOf(stageId).stream()
+        return rosterEntryStore.entriesOf(stageId).stream()
             .filter(e -> guestName.equals(e.getGuestName()))
             .findFirst().orElse(null);
     }
@@ -115,7 +113,7 @@ class RosterOverrideOpsTest {
         bo.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         bo.setGuestName(name);
         bo.setPlacement(placement);
-        rosterService.addOverride(stageId, bo);
+        rosterOverrideService.addOverride(stageId, bo);
         return entryOfGuest(stageId, name).getId();
     }
 
@@ -132,7 +130,7 @@ class RosterOverrideOpsTest {
         bo.setGuestType(7L);
         bo.setGuestNumber("008");
         bo.setRemark("改过");
-        rosterService.updateOverride(f.finals().getId(), id, bo);
+        rosterOverrideService.updateOverride(f.finals().getId(), id, bo);
 
         TStageRosterEntry e = entryOfGuest(f.finals().getId(), "乙");
         assertNotNull(e, "改名后应按新名字查得到");
@@ -151,13 +149,13 @@ class RosterOverrideOpsTest {
         add.setGuestName("坐席外卡");
         add.setSeedRank(1L);
         add.setPlacement("REPLACE");
-        rosterService.addOverride(f.finals().getId(), add);
+        rosterOverrideService.addOverride(f.finals().getId(), add);
         TStageRosterEntry before = entryOfGuest(f.finals().getId(), "坐席外卡");
         assertEquals(1L, before.getSlot(), "应坐进 1 号位");
 
         TStageRosterOverrideBo bo = new TStageRosterOverrideBo();
         bo.setSeedRank(before.getSlot());
-        rosterService.updateOverride(f.finals().getId(), before.getId(), bo);
+        rosterOverrideService.updateOverride(f.finals().getId(), before.getId(), bo);
 
         assertEquals(1L, entryOfGuest(f.finals().getId(), "坐席外卡").getSlot());
     }
@@ -168,23 +166,23 @@ class RosterOverrideOpsTest {
         Long id = addGuest(f.finals().getId(), "丙", RosterConstants.PLACEMENT_HOLDING);
 
         assertThrows(ServiceException.class,
-            () -> rosterService.updateOverride(f.finals().getId(), 999999L, new TStageRosterOverrideBo()),
+            () -> rosterOverrideService.updateOverride(f.finals().getId(), 999999L, new TStageRosterOverrideBo()),
             "覆盖不存在应报错");
         assertThrows(ServiceException.class,
-            () -> rosterService.updateOverride(f.finals().getId(), id, null),
+            () -> rosterOverrideService.updateOverride(f.finals().getId(), id, null),
             "缺内容应报错");
 
         // "按姓名新建选手"路径会给外卡回填 playerId,所以这里用"关联了一个不存在的选手"来触发外卡档案校验
         TStageRosterOverrideBo badPlayer = new TStageRosterOverrideBo();
         badPlayer.setPlayerId(999999L);
         assertThrows(ServiceException.class,
-            () -> rosterService.updateOverride(f.finals().getId(), id, badPlayer),
+            () -> rosterOverrideService.updateOverride(f.finals().getId(), id, badPlayer),
             "外卡关联不存在的选手应报错");
 
         TStageRosterOverrideBo badSeed = new TStageRosterOverrideBo();
         badSeed.setSeedRank(99L);
         assertThrows(ServiceException.class,
-            () -> rosterService.updateOverride(f.finals().getId(), id, badSeed),
+            () -> rosterOverrideService.updateOverride(f.finals().getId(), id, badSeed),
             "种子位超出计划规模应报错");
     }
 
@@ -198,9 +196,9 @@ class RosterOverrideOpsTest {
         TStageRosterEntry added = entryOfGuest(f.finals().getId(), "待撤销外卡");
         long seat = added.getSlot();
 
-        rosterService.deleteOverride(f.finals().getId(), id);
+        rosterOverrideService.deleteOverride(f.finals().getId(), id);
 
-        TStageRosterEntry row = rosterService.entriesOf(f.finals().getId()).stream()
+        TStageRosterEntry row = rosterEntryStore.entriesOf(f.finals().getId()).stream()
             .filter(e -> Objects.equals(e.getId(), id)).findFirst().orElse(null);
         assertNotNull(row, "座位的空位实体行要保留");
         assertEquals(seat, row.getSlot());
@@ -208,7 +206,7 @@ class RosterOverrideOpsTest {
         assertEquals(RosterConstants.ENTRY_ORIGIN_RULE, row.getOrigin());
         assertNull(row.getGuestName(), "外卡信息要清掉");
         // 不存在的 id:静默返回,不抛异常
-        rosterService.deleteOverride(f.finals().getId(), 999999L);
+        rosterOverrideService.deleteOverride(f.finals().getId(), 999999L);
     }
 
     /** 撤销"移出":把留了标记的规则行放回成 PLAYER。 */
@@ -222,7 +220,7 @@ class RosterOverrideOpsTest {
         TStageRosterEntry marked = entryOfSource(f.finals().getId(), f.adv1());
         assertEquals(StageConstants.SLOT_BYE, marked.getSlotKind(), "移出应留下可撤销标记");
 
-        rosterService.deleteOverride(f.finals().getId(), marked.getId());
+        rosterOverrideService.deleteOverride(f.finals().getId(), marked.getId());
 
         TStageRosterEntry restored = entryOfSource(f.finals().getId(), f.adv1());
         assertEquals(StageConstants.SLOT_PLAYER, restored.getSlotKind(), "撤销移出应放回名单");
@@ -236,7 +234,7 @@ class RosterOverrideOpsTest {
         TStageRosterEntry ruleRow = entryOfSource(f.finals().getId(), f.adv2());
         assertNotNull(ruleRow);
         assertThrows(ServiceException.class,
-            () -> rosterService.deleteOverride(f.finals().getId(), ruleRow.getId()),
+            () -> rosterOverrideService.deleteOverride(f.finals().getId(), ruleRow.getId()),
             "规则行不是人工调整,不能撤销");
     }
 
@@ -247,11 +245,11 @@ class RosterOverrideOpsTest {
         Long g1 = addGuest(f.finals().getId(), "批量甲", RosterConstants.PLACEMENT_HOLDING);
         Long g2 = addGuest(f.finals().getId(), "批量乙", RosterConstants.PLACEMENT_HOLDING);
 
-        rosterService.deleteOverrides(f.finals().getId(), List.of(g1, g2));
+        rosterOverrideService.deleteOverrides(f.finals().getId(), List.of(g1, g2));
         assertNull(entryOfGuest(f.finals().getId(), "批量甲"), "批量撤销后外卡甲应清空");
         assertNull(entryOfGuest(f.finals().getId(), "批量乙"), "批量撤销后外卡乙应清空");
-        rosterService.deleteOverrides(f.finals().getId(), null);
-        rosterService.deleteOverrides(f.finals().getId(), List.of());
+        rosterOverrideService.deleteOverrides(f.finals().getId(), null);
+        rosterOverrideService.deleteOverrides(f.finals().getId(), List.of());
     }
 
     // ===================== removeRows =====================
@@ -298,13 +296,13 @@ class RosterOverrideOpsTest {
 
         TStageRosterRemoveBo del = new TStageRosterRemoveBo();
         del.setIds(List.of(guestId));
-        rosterService.removeRosterRows(f.finals().getId(), del);
+        rosterOverrideService.removeRosterRows(f.finals().getId(), del);
         assertNull(entryOfGuest(f.finals().getId(), "要删的外卡"), "人工行应被整行删除");
 
-        rosterService.removeRosterRows(f.finals().getId(), new TStageRosterRemoveBo());
+        rosterOverrideService.removeRosterRows(f.finals().getId(), new TStageRosterRemoveBo());
         TStageRosterRemoveBo noMatch = new TStageRosterRemoveBo();
         noMatch.setIds(List.of(999999L));
-        rosterService.removeRosterRows(f.finals().getId(), noMatch);
+        rosterOverrideService.removeRosterRows(f.finals().getId(), noMatch);
     }
 
     // ===================== addOverride 校验 =====================
@@ -318,7 +316,7 @@ class RosterOverrideOpsTest {
         dup.setGuestName("同名外卡");
         dup.setPlacement(RosterConstants.PLACEMENT_HOLDING);
         ServiceException e = assertThrows(ServiceException.class,
-            () -> rosterService.addOverride(f.finals().getId(), dup));
+            () -> rosterOverrideService.addOverride(f.finals().getId(), dup));
         assertTrue(e.getMessage().contains("已存在"), "同名外卡应被去重拦下:" + e.getMessage());
     }
 
@@ -328,16 +326,16 @@ class RosterOverrideOpsTest {
 
         TStageRosterOverrideBo bogus = new TStageRosterOverrideBo();
         bogus.setOp("BOGUS");
-        assertThrows(ServiceException.class, () -> rosterService.addOverride(f.finals().getId(), bogus));
+        assertThrows(ServiceException.class, () -> rosterOverrideService.addOverride(f.finals().getId(), bogus));
 
         TStageRosterOverrideBo noName = new TStageRosterOverrideBo();
         noName.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
-        assertThrows(ServiceException.class, () -> rosterService.addOverride(f.finals().getId(), noName),
+        assertThrows(ServiceException.class, () -> rosterOverrideService.addOverride(f.finals().getId(), noName),
             "外卡既没关联选手也没姓名应报错");
 
         TStageRosterOverrideBo noSource = new TStageRosterOverrideBo();
         noSource.setOp(RosterConstants.OVERRIDE_ADD_SOURCE);
-        assertThrows(ServiceException.class, () -> rosterService.addOverride(f.finals().getId(), noSource),
+        assertThrows(ServiceException.class, () -> rosterOverrideService.addOverride(f.finals().getId(), noSource),
             "手工拉人缺来源参赛方应报错");
     }
 
@@ -350,7 +348,7 @@ class RosterOverrideOpsTest {
         insertCompetitors(f.finals().getTournamentId(), f.finals().getId(), 1);
         Long selfId = firstCompetitorOf(f.finals().getId());
         assertThrows(ServiceException.class,
-            () -> rosterService.addOverride(f.finals().getId(), sourceHold(selfId)),
+            () -> rosterOverrideService.addOverride(f.finals().getId(), sourceHold(selfId)),
             "不能从本赛段自身拉人");
 
         // 别的赛事
@@ -359,7 +357,7 @@ class RosterOverrideOpsTest {
         insertCompetitors(otherTid, otherStage.getId(), 2);
         Long otherId = firstCompetitorOf(otherStage.getId());
         assertThrows(ServiceException.class,
-            () -> rosterService.addOverride(f.finals().getId(), sourceHold(otherId)),
+            () -> rosterOverrideService.addOverride(f.finals().getId(), sourceHold(otherId)),
             "跨赛事拉人应报错");
 
         // 已弃权
@@ -368,7 +366,7 @@ class RosterOverrideOpsTest {
         w.setOutcomeStatus(OutcomeStatusEnum.WITHDRAWN.getCode());
         competitorMapper.updateById(w);
         ServiceException e = assertThrows(ServiceException.class,
-            () -> rosterService.addOverride(f.finals().getId(), sourceHold(withdrawn)));
+            () -> rosterOverrideService.addOverride(f.finals().getId(), sourceHold(withdrawn)));
         assertTrue(e.getMessage().contains("弃权"), "弃权的人不能加入:" + e.getMessage());
     }
 
@@ -385,7 +383,7 @@ class RosterOverrideOpsTest {
         bo.setOp(RosterConstants.OVERRIDE_ADD_GUEST);
         bo.setGuestName("不该加上");
         bo.setPlacement(RosterConstants.PLACEMENT_HOLDING);
-        assertThrows(ServiceException.class, () -> rosterService.addOverride(f.finals().getId(), bo),
+        assertThrows(ServiceException.class, () -> rosterOverrideService.addOverride(f.finals().getId(), bo),
             "非 DRAFT 赛段不能人工调整");
     }
 
@@ -395,7 +393,7 @@ class RosterOverrideOpsTest {
         TStageRosterRemoveBo bo = new TStageRosterRemoveBo();
         bo.setSourceCompetitorIds(List.of(sourceCompetitorId));
         bo.setFillGap(fillGap);
-        rosterService.removeRosterRows(stageId, bo);
+        rosterOverrideService.removeRosterRows(stageId, bo);
     }
 
     private TStageRosterOverrideBo sourceHold(Long sourceCompetitorId) {
@@ -451,10 +449,10 @@ class RosterOverrideOpsTest {
     private void initializeAndGenerate(Long stageId) {
         InitializeStageBo init = new InitializeStageBo();
         init.setStageId(stageId);
-        lifecycleService.initialize(init);
+        stageService.initialize(init);
         GenerateMatchesBo gen = new GenerateMatchesBo();
         gen.setStageId(stageId);
-        lifecycleService.generateMatches(gen);
+        stageService.generateMatches(gen);
     }
 
     private Long newTournament(String name) {

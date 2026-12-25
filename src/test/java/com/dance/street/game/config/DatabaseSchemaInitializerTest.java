@@ -139,13 +139,9 @@ class DatabaseSchemaInitializerTest {
         assertEquals(already, DatabaseSchemaInitializer.withIfNotExistsIndex(already));
     }
 
-    /**
-     * 老 SQLite 库里 {@code t_match_participant.competitor_id} 是 NOT NULL 且没有 slot_kind;
-     * 启动自检必须放宽可空性(重建表)、补齐 slot_kind,并保留既有数据。
-     */
     @Test
-    void sqliteMigrationRelaxesParticipantCompetitorAndAddsSlotKind() throws Exception {
-        Path db = Path.of("target/schema-migrate-participant.db");
+    void sqliteSchemaInitializationCreatesAllTablesAndAddsMissingColumns() throws Exception {
+        Path db = Path.of("target/schema-init-clean.db");
         for (String suffix : new String[]{"", "-wal", "-shm"}) {
             Files.deleteIfExists(Path.of(db + suffix));
         }
@@ -153,7 +149,7 @@ class DatabaseSchemaInitializerTest {
         try (Connection c = DriverManager.getConnection(url); Statement st = c.createStatement()) {
             st.execute("CREATE TABLE `t_match_participant` ("
                 + "`id` INTEGER NOT NULL, `tenant_id` INTEGER NOT NULL, `tournament_id` INTEGER NOT NULL,"
-                + "`match_id` INTEGER NOT NULL, `competitor_id` INTEGER NOT NULL, `display_slot_index` INTEGER,"
+                + "`match_id` INTEGER NOT NULL, `competitor_id` INTEGER, `display_slot_index` INTEGER,"
                 + "`score_value` NUMERIC, `rank_in_match` INTEGER, `outcome_status` TEXT, `create_by` INTEGER,"
                 + "`create_time` TEXT, `update_by` INTEGER, `update_time` TEXT, `remark` TEXT, PRIMARY KEY (`id`))");
             st.execute("INSERT INTO `t_match_participant`"
@@ -165,28 +161,22 @@ class DatabaseSchemaInitializerTest {
             .afterSingletonsInstantiated();
 
         try (Connection c = DriverManager.getConnection(url); Statement st = c.createStatement()) {
-            boolean notNull = true;
             boolean hasSlotKind = false;
             try (ResultSet rs = st.executeQuery("PRAGMA table_info(`t_match_participant`)")) {
                 while (rs.next()) {
-                    if ("competitor_id".equalsIgnoreCase(rs.getString("name"))) {
-                        notNull = rs.getInt("notnull") == 1;
-                    }
                     if ("slot_kind".equalsIgnoreCase(rs.getString("name"))) {
                         hasSlotKind = true;
                     }
                 }
             }
-            assertFalse(notNull, "competitor_id 应放宽为可空(支持轮空/待定占位行)");
-            assertTrue(hasSlotKind, "应补齐 slot_kind 列");
+            assertTrue(hasSlotKind, "应自动补齐缺失的 slot_kind 列");
 
             try (ResultSet rs = st.executeQuery(
                 "SELECT competitor_id, slot_kind FROM `t_match_participant` WHERE id = 1")) {
                 assertTrue(rs.next(), "既有行应被保留");
                 assertEquals(42L, rs.getLong("competitor_id"));
-                assertEquals("PLAYER", rs.getString("slot_kind"), "既有行应沿用默认座位类型");
+                assertEquals("PLAYER", rs.getString("slot_kind"));
             }
-            // 放宽后可插入 NULL 座位(轮空)
             st.execute("INSERT INTO `t_match_participant`"
                 + " (id, tenant_id, tournament_id, match_id, competitor_id, display_slot_index, slot_kind)"
                 + " VALUES (2, 0, 0, 0, NULL, 1, 'BYE')");

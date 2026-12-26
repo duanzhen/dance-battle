@@ -29,6 +29,7 @@ import com.dance.street.game.domain.vo.StageCircleLabelsVo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageConfigBo;
 import com.dance.street.game.domain.bo.AssignCircleBo;
+import com.dance.street.game.domain.bo.AssignCircleBatchBo;
 import com.dance.street.game.domain.bo.GenerateMatchesBo;
 import com.dance.street.game.domain.bo.InitializeStageBo;
 import com.dance.street.game.domain.bo.SeedOrderBo;
@@ -204,6 +205,17 @@ public class TStageController extends BaseController {
         checkInService.appendStageCompetitor(id, competitorId,
             bo == null ? null : bo.getMatchId(),
             bo == null ? null : bo.getZoneIndex());
+        return R.ok();
+    }
+
+    @SaCheckPermission("game:stage:edit")
+    @Log(title = "参赛方批量分圈", businessType = BusinessType.UPDATE)
+    @RepeatSubmit()
+    @PostMapping("/{id}/circle-assignments")
+    public R<Void> assignCompetitorCircles(@NotNull(message = "赛段ID不能为空") @PathVariable Long id,
+                                           @Validated @RequestBody AssignCircleBatchBo bo) {
+        checkInService.assignStageCompetitorsToCircle(id, bo.getCompetitorIds(),
+            bo.getMatchId(), bo.getZoneIndex());
         return R.ok();
     }
 

@@ -183,6 +183,13 @@
             >
               {{ circleLabelOf(player.competitorId) }}
             </span>
+            <span
+              v-else-if="player.competitorId && isCirclePending(player.competitorId)"
+              class="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-400"
+              title="已签到拿号，等待后续手动或批量分圈"
+            >
+              待分圈
+            </span>
             <span v-for="tag in parseTags(player.tags)" :key="tag" class="rounded-md bg-neutral-800 px-1.5 py-0.5 text-[11px] text-neutral-400">
               {{ tag }}
             </span>
@@ -218,7 +225,7 @@
 
           <!-- 信息行:种子位 / 所在圈 -->
           <div
-            v-if="competitor.seedRank !== null || circleLabelOf(competitor.id)"
+            v-if="competitor.seedRank !== null || circleLabelOf(competitor.id) || isCirclePending(competitor.id)"
             class="flex flex-wrap items-center gap-1.5 border-t border-neutral-800/70 pt-2.5"
           >
             <span v-if="competitor.seedRank !== null" class="rounded-md bg-neutral-800 px-1.5 py-0.5 font-mono text-[11px] text-neutral-400">
@@ -230,6 +237,13 @@
               title="所在圈"
             >
               {{ circleLabelOf(competitor.id) }}
+            </span>
+            <span
+              v-else-if="isCirclePending(competitor.id)"
+              class="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-400"
+              title="已签到拿号，等待后续手动或批量分圈"
+            >
+              待分圈
             </span>
           </div>
         </div>
@@ -378,7 +392,10 @@ const firstStageInfo = ref<{ stageMode?: string; status?: string } | null>(null)
 
 // 参赛方 -> 所在圈标签(A圈/B圈…,由后端 /stage/{id}/circle-labels 统一下发)
 const circleLabels = ref<Record<string, string>>({});
+const pendingCircleIds = ref<Set<string>>(new Set());
 const circleLabelOf = (competitorId?: string | number | null) => (competitorId == null ? '' : circleLabels.value[String(competitorId)] || '');
+const isCirclePending = (competitorId?: string | number | null) =>
+  competitorId != null && pendingCircleIds.value.has(String(competitorId));
 
 // 海选/排名赛段已开始:提示签到后会自动加入当前场次继续参赛
 const perCompetitorGaming = computed(() => {
@@ -543,6 +560,7 @@ const loadCompetitors = async () => {
  */
 const loadStageCircles = async () => {
   circleLabels.value = {};
+  pendingCircleIds.value = new Set();
   firstStageInfo.value = null;
   if (!props.tournamentId || !firstStageId.value) return;
   try {
@@ -550,9 +568,11 @@ const loadStageCircles = async () => {
     const data = res?.data || {};
     firstStageInfo.value = { stageMode: data.stageMode, status: data.stageStatus };
     circleLabels.value = data.labels || {};
+    pendingCircleIds.value = new Set((data.pendingCompetitorIds || []).map(String));
   } catch (error) {
     console.warn('加载圈标签失败:', error);
     circleLabels.value = {};
+    pendingCircleIds.value = new Set();
   }
 };
 

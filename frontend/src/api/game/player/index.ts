@@ -73,10 +73,12 @@ export const checkInPlayer = (data: {
   competitorId?: string | number;
   name?: string;
   avatar?: string;
-  /** 目标圈场次ID:多圈海选/排名赛必传(后端不再自行决定圈位);仅单圈时可省略 */
+  /** 目标圈场次ID:多圈海选立即分圈时必传;草稿期可选择 deferCircle 暂不分圈 */
   matchId?: string | number;
   /** 目标圈序号(1 起):尚未拿到圈场次ID 时用它指定目标圈,与 matchId 二选一 */
   zoneIndex?: number;
+  /** 多圈海选草稿期暂不分圈:先拿号签到,后续在阵容页手动或批量分圈 */
+  deferCircle?: boolean;
 }) => {
   return request({
     url: '/game/player/checkin',

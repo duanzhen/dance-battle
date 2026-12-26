@@ -69,6 +69,43 @@
       </div>
     </div>
 
+    <!-- 待分圈:草稿期支持多选后统一分配到目标圈 -->
+    <div
+      v-if="isPendingCircleView"
+      class="flex-none border-b border-neutral-800 bg-amber-500/5 px-3 py-2.5 sm:px-6"
+    >
+      <div v-if="canBatchAssign && pendingCompetitors.length > 0" class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="font-bold text-amber-400">待分圈 {{ pendingCompetitors.length }} 人</span>
+        <button
+          @click="toggleAllPending"
+          class="rounded border border-neutral-700 px-2 py-1 text-[11px] text-neutral-300 hover:border-amber-500/50 hover:text-amber-400"
+        >
+          {{ allPendingSelected ? '取消全选' : '全选' }}
+        </button>
+        <span class="text-neutral-500">已选 {{ selectedPendingIds.size }} 人</span>
+        <span class="ml-auto text-neutral-400">批量分配到</span>
+        <select
+          v-model="batchTargetMatchId"
+          class="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-white outline-none focus:border-amber-500"
+        >
+          <option v-for="c in circleOptions" :key="c.key" :value="c.matchId">{{ c.label }}</option>
+        </select>
+        <button
+          @click="assignPendingBatch"
+          :disabled="selectedPendingIds.size === 0 || batchAssigning || batchTargetMatchId == null"
+          class="rounded bg-amber-600 px-3 py-1 text-xs font-bold text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {{ batchAssigning ? '分配中...' : '批量分圈' }}
+        </button>
+      </div>
+      <div v-else-if="pendingCompetitors.length === 0" class="text-xs text-neutral-500">
+        当前没有待分圈选手
+      </div>
+      <div v-else class="text-xs text-neutral-500">
+        赛段已开赛后不能再调整待分圈选手；请在开赛前完成分圈。
+      </div>
+    </div>
+
     <!-- 加载状态 -->
     <div v-if="loading" class="flex-1 flex items-center justify-center">
       <div class="text-neutral-500 text-sm">加载中...</div>
@@ -100,7 +137,7 @@
           :key="competitor.id"
           class="px-3 sm:px-6 py-3 sm:py-4 transition-colors"
           :class="[
-            canArrange ? 'cursor-grab' : '',
+            canArrange && !circleFiltered ? 'cursor-grab' : '',
             'hover:bg-neutral-900/50',
             dragIndex === index ? 'bg-amber-500/5 border-y border-amber-500/20' : ''
           ]"
@@ -111,6 +148,19 @@
           @dragend="onDragEnd"
         >
           <div class="flex items-center gap-2 sm:gap-4 flex-wrap">
+            <label
+              v-if="isPendingCircleView && canBatchAssign"
+              class="flex-shrink-0 cursor-pointer p-1"
+              title="选择该选手"
+              @click.stop
+            >
+              <input
+                type="checkbox"
+                class="h-4 w-4 accent-amber-500"
+                :checked="selectedPendingIds.has(String(competitor.id))"
+                @change="togglePendingSelection(competitor.id)"
+              />
+            </label>
             <!-- 海选/排名赛显示选手号码牌,其余赛制显示种子排名 -->
             <div class="flex-shrink-0 w-12 h-12 rounded-lg bg-neutral-800 text-neutral-400 flex items-center justify-center">
               <span class="text-lg font-bold">{{ isAudition || isRank ? competitor.number || '-' : competitor.seedRank || '-' }}</span>
@@ -177,6 +227,13 @@
                   title="所在圈(以裁判命名)"
                 >
                   {{ circleLabelOf(competitor.id) }}
+                </span>
+                <span
+                  v-else-if="isAudition && isMultiCircleAudition && isPendingCircle(competitor.id)"
+                  class="flex-shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-400"
+                  title="已签到拿号，等待手动或批量分圈"
+                >
+                  待分圈
                 </span>
                 <span
                   v-if="isAudition && competitor.outcomeStatus === 'PENDING' && inTiebreaker(competitor.id)"
@@ -251,7 +308,7 @@ import {
   getAuditionResult,
   getStageRankResult
 } from '@/api/game/stage';
-import { withdrawArenaCompetitor } from '@/api/game/stage/lifecycle';
+import { assignCompetitorsCircle, withdrawArenaCompetitor } from '@/api/game/stage/lifecycle';
 import { listMatch } from '@/api/game/match';
 import { listParticipantsByStage } from '@/api/game/matchParticipant';
 import { circleLabel } from '@/utils/circleLabel';
@@ -290,14 +347,12 @@ const circleLabels = ref<Record<string, string>>({});
 /** 海选分圈:competitorId -> ZONE 键(供圈筛选) */
 const circleZones = ref<Record<string, string>>({});
 /** 海选分圈选项(按 displayRow 排序) */
-const circleOptions = ref<{ key: string; label: string }[]>([]);
+const circleOptions = ref<{ key: string; label: string; matchId: string | number }[]>([]);
 /** 圈内名次:competitorId -> 圈内名次(rank_in_match,结算后由后端写入) */
 const circleRanks = ref<Record<string, number>>({});
 /** 当前查看的圈:多圈时默认第一圈(每圈排名独立显示),可切"全部圈" */
 const selectedCircleKey = ref<string>('ALL');
 const circleFiltered = computed(() => selectedCircleKey.value !== 'ALL' && circleOptions.value.length > 1);
-/** 分圈 tab:各圈 + 全部圈 */
-const circleTabs = computed(() => [...circleOptions.value, { key: 'ALL', label: '全部圈' }]);
 const circleTabClass = (key: string) =>
   selectedCircleKey.value === key
     ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40'
@@ -313,6 +368,30 @@ const sortPicked = ref(false);
 const isAudition = computed(() => props.stageMode === 'AUDITION');
 const isRank = computed(() => props.stageMode === 'RANK');
 const isKnockout = computed(() => props.stageMode === 'KNOCKOUT');
+const isMultiCircleAudition = computed(() => isAudition.value && circleOptions.value.length > 1);
+const isPendingCircle = (competitorId?: string | number | null) =>
+  competitorId != null && isMultiCircleAudition.value && !circleZones.value[String(competitorId)];
+const pendingCompetitors = computed(() =>
+  isMultiCircleAudition.value
+    ? competitors.value.filter((c) => c.outcomeStatus !== 'WITHDRAWN' && isPendingCircle(c.id))
+    : []
+);
+const pendingCount = computed(() => pendingCompetitors.value.length);
+const isPendingCircleView = computed(() => selectedCircleKey.value === 'PENDING');
+const canBatchAssign = computed(() => isMultiCircleAudition.value && props.stageStatus === 'DRAFT');
+const selectedPendingIds = ref<Set<string>>(new Set());
+const batchTargetMatchId = ref<string | number | null>(null);
+const batchAssigning = ref(false);
+const allPendingSelected = computed(() => pendingCompetitors.value.length > 0
+  && pendingCompetitors.value.every((c) => selectedPendingIds.value.has(String(c.id))));
+/** 分圈 tab:待分圈 + 各圈 + 全部圈 */
+const circleTabs = computed(() => [
+  ...(isMultiCircleAudition.value && (props.stageStatus === 'DRAFT' || pendingCount.value > 0 || isPendingCircleView.value)
+    ? [{ key: 'PENDING', label: `待分圈 ${pendingCount.value}` }]
+    : []),
+  ...circleOptions.value,
+  { key: 'ALL', label: '全部圈' }
+]);
 
 // 行内改名状态
 const editingId = ref<string | number | null>(null);
@@ -470,7 +549,9 @@ const displayList = computed(() => {
       list.sort((a, b) => numOf(a) - numOf(b) || String(a.number || '').localeCompare(String(b.number || '')));
     }
   }
-  if (circleFiltered.value) {
+  if (isPendingCircleView.value) {
+    list = list.filter((c) => c.outcomeStatus !== 'WITHDRAWN' && isPendingCircle(c.id));
+  } else if (circleFiltered.value) {
     list = list.filter((c) => circleZones.value[String(c.id)] === selectedCircleKey.value);
   }
   return list;
@@ -596,6 +677,71 @@ const saveSeedOrder = async () => {
   }
 };
 
+const togglePendingSelection = (competitorId: string | number) => {
+  const key = String(competitorId);
+  const next = new Set(selectedPendingIds.value);
+  if (next.has(key)) {
+    next.delete(key);
+  } else {
+    next.add(key);
+  }
+  selectedPendingIds.value = next;
+};
+
+const toggleAllPending = () => {
+  if (allPendingSelected.value) {
+    selectedPendingIds.value = new Set();
+    return;
+  }
+  selectedPendingIds.value = new Set(pendingCompetitors.value.map((c) => String(c.id)));
+};
+
+/** 手动批量分圈:只提交当前勾选的待分圈选手,统一落入同一个目标圈。 */
+const assignPendingBatch = async () => {
+  const ids = pendingCompetitors.value
+    .filter((c) => selectedPendingIds.value.has(String(c.id)))
+    .map((c) => c.id);
+  if (ids.length === 0) {
+    ElMessage.warning('请先选择待分圈选手');
+    return;
+  }
+  if (batchTargetMatchId.value == null) {
+    ElMessage.warning('请选择目标圈');
+    return;
+  }
+  const target = circleOptions.value.find((c) => String(c.matchId) === String(batchTargetMatchId.value));
+  if (!target) {
+    ElMessage.warning('目标圈已失效，请刷新后重试');
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认将 ${ids.length} 名待分圈选手统一分到「${target.label}」？`,
+      '批量分圈',
+      { type: 'warning', confirmButtonText: '确认分圈', cancelButtonText: '取消' }
+    );
+  } catch {
+    return;
+  }
+  batchAssigning.value = true;
+  try {
+    await assignCompetitorsCircle(props.stageId, ids, target.matchId);
+    ElMessage.success(`已将 ${ids.length} 名选手分到「${target.label}」`);
+    selectedPendingIds.value = new Set();
+    await loadCompetitors(true);
+  } catch (e: any) {
+    console.error('批量分圈失败:', e);
+    notifyError(e, '批量分圈失败');
+    await loadCompetitors(true);
+  } finally {
+    batchAssigning.value = false;
+  }
+};
+
+watch(selectedCircleKey, () => {
+  selectedPendingIds.value = new Set();
+});
+
 /** 把排名结果行写入页面映射,返回实际获得的分数数。 */
 const applyRankRows = (rows: any[]) => {
   const scores: Record<string, number> = {};
@@ -677,12 +823,16 @@ const inTiebreaker = (competitorId?: string | number | null) => competitorId != 
 
 // 加载「参赛方 -> 所在圈」映射(圈名统一为 A圈/B圈…)
 const loadCircleLabels = async () => {
+  const previousKey = selectedCircleKey.value;
   circleLabels.value = {};
   circleZones.value = {};
   circleRanks.value = {};
   circleOptions.value = [];
-  selectedCircleKey.value = 'ALL';
-  if (!isAudition.value) return;
+  batchTargetMatchId.value = null;
+  if (!isAudition.value) {
+    selectedCircleKey.value = 'ALL';
+    return;
+  }
   try {
     const matchRes: any = await listMatch({ stageId: props.stageId, pageNum: 1, pageSize: 99 } as any);
     const matches: any[] = Array.isArray(matchRes?.data) ? matchRes.data : matchRes?.data?.data || [];
@@ -690,12 +840,13 @@ const loadCircleLabels = async () => {
       .filter((m) => m.displayZone && String(m.displayZone).startsWith('ZONE-') && !isTiebreakerMatch(m))
       .sort((a, b) => (Number(a.displayRow) || 0) - (Number(b.displayRow) || 0) || String(a.id).localeCompare(String(b.id)));
     if (zones.length < 2) {
+      selectedCircleKey.value = 'ALL';
       return;
     }
     const map: Record<string, string> = {};
     const zoneMap: Record<string, string> = {};
     const rankMap: Record<string, number> = {};
-    const options: { key: string; label: string }[] = [];
+    const options: { key: string; label: string; matchId: string | number }[] = [];
     // 参赛方按赛段一次取回(此前逐圈一次请求)
     let partsByMatch: Record<string, any[]> = {};
     try {
@@ -706,7 +857,7 @@ const loadCircleLabels = async () => {
     zones.forEach((m: any) => {
       const zoneKey = String(m.displayZone);
       const label = circleLabel(zoneKey.replace('ZONE-', ''));
-      options.push({ key: zoneKey, label });
+      options.push({ key: zoneKey, label, matchId: m.id });
       (partsByMatch[String(m.id)] || []).forEach((p: any) => {
         if (p.competitorId != null) {
           const cid = String(p.competitorId);
@@ -724,14 +875,26 @@ const loadCircleLabels = async () => {
     circleZones.value = zoneMap;
     circleRanks.value = rankMap;
     circleOptions.value = options;
-    // 多圈:默认展示第一圈(每圈排名独立),需要看全员再切"全部圈"
-    selectedCircleKey.value = options.length > 1 ? options[0].key : 'ALL';
+    if (batchTargetMatchId.value == null
+      || !options.some((c) => String(c.matchId) === String(batchTargetMatchId.value))) {
+      batchTargetMatchId.value = options[0]?.matchId ?? null;
+    }
+    // 多圈默认第一圈；刷新时保留用户正在看的圈/待分圈视图。
+    if (previousKey === 'PENDING' && (props.stageStatus === 'DRAFT' || pendingCount.value > 0)) {
+      selectedCircleKey.value = 'PENDING';
+    } else if (options.some((o) => o.key === previousKey)) {
+      selectedCircleKey.value = previousKey;
+    } else {
+      selectedCircleKey.value = options.length > 1 ? options[0].key : 'ALL';
+    }
   } catch (e) {
     console.warn('加载圈标签失败:', e);
     circleLabels.value = {};
     circleZones.value = {};
     circleRanks.value = {};
     circleOptions.value = [];
+    batchTargetMatchId.value = null;
+    selectedCircleKey.value = 'ALL';
   }
 };
 

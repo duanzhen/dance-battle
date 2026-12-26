@@ -37,7 +37,7 @@ public class McpStageTools implements IMcpTool {
     private static final Set<String> ACTIONS = McpToolSupport.actions(
         "list", "get", "create", "update_config", "delete", "first", "flow", "prebracket",
         "circle_labels", "list_circles", "add_circle", "initialize", "generate_matches", "ensure_circles",
-        "append_competitor", "withdraw_competitor", "temp_withdraw_competitor",
+        "append_competitor", "assign_competitors_circle", "withdraw_competitor", "temp_withdraw_competitor",
         "start", "complete", "reset_to_draft",
         "arena_next", "arena_overview", "audition_result", "rank_detail", "seed_order",
         "adjust_advancement", "confirm_roster"
@@ -180,6 +180,16 @@ public class McpStageTools implements IMcpTool {
                         McpToolSupport.optionalInt(arguments, "zoneIndex")
                     );
                     yield Map.of("appended", true);
+                }
+                case "assign_competitors_circle" -> {
+                    long stageId = McpToolSupport.requiredLong(arguments, "stageId");
+                    List<Long> ids = McpToolSupport.longList(arguments, "competitorIds");
+                    checkInService.assignStageCompetitorsToCircle(
+                        stageId,
+                        ids,
+                        McpToolSupport.optionalLong(arguments, "matchId"),
+                        McpToolSupport.optionalInt(arguments, "zoneIndex"));
+                    yield Map.of("assigned", ids.size());
                 }
                 case "withdraw_competitor" -> {
                     arenaStage.withdrawArenaCompetitor(

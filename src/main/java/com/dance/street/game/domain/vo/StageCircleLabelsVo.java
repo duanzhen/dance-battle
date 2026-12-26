@@ -4,7 +4,9 @@ import lombok.Data;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -34,4 +36,7 @@ public class StageCircleLabelsVo implements Serializable {
 
     /** 参赛方ID(字符串,避免雪花ID精度丢失)→ 圈标签(A圈/B圈…) */
     private Map<String, String> labels = new LinkedHashMap<>();
+
+    /** 已签到但尚未分圈的有效参赛方ID（字符串，保持稳定顺序） */
+    private List<String> pendingCompetitorIds = new ArrayList<>();
 }

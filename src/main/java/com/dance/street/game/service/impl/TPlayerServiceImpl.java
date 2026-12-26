@@ -366,19 +366,38 @@ public class TPlayerServiceImpl implements ITPlayerService {
 
         Long competitorId;
         String checkInType = bo.getCheckInType();
+        boolean deferCircle = Boolean.TRUE.equals(bo.getDeferCircle());
+        if (deferCircle && !"CREATE".equalsIgnoreCase(checkInType)) {
+            throw new RuntimeException("只有新建个人参赛单位时才能暂不分圈");
+        }
+        if (deferCircle && (bo.getMatchId() != null || bo.getZoneIndex() != null)) {
+            throw new RuntimeException("暂不分圈时不能同时指定目标圈");
+        }
+        if (deferCircle) {
+            checkInService.assertDeferCircleAllowed(firstStage.getId());
+        }
 
         if ("CREATE".equalsIgnoreCase(checkInType)) {
             // 5.1 新建competitor
             if (bo.getCompetitorNumber() == null || bo.getCompetitorNumber().isBlank()) {
                 throw new RuntimeException("新建参赛单位时，选手号不能为空");
             }
+            String competitorNumber = bo.getCompetitorNumber().trim();
+            long occupied = competitorMapper.selectCount(Wrappers.<TCompetitor>lambdaQuery()
+                .eq(TCompetitor::getTournamentId, tournamentId)
+                .eq(TCompetitor::getStageId, firstStage.getId())
+                .eq(TCompetitor::getNumber, competitorNumber));
+            if (occupied > 0) {
+                throw new RuntimeException("号码 " + competitorNumber + " 已被占用,请选择其他号码");
+            }
 
             TCompetitorBo competitorBo = new TCompetitorBo();
             competitorBo.setTournamentId(tournamentId);
             competitorBo.setStageId(firstStage.getId());
             competitorBo.setType(0L); // 个人
-            competitorBo.setName(player.getName());
-            competitorBo.setNumber(bo.getCompetitorNumber());
+            competitorBo.setName(StringUtils.isNotBlank(bo.getName())
+                ? bo.getName().trim() : player.getName());
+            competitorBo.setNumber(competitorNumber);
 
             TCompetitorVo competitorVo = competitorService.insertByBo(competitorBo);
             competitorId = competitorVo.getId();
@@ -391,7 +410,7 @@ public class TPlayerServiceImpl implements ITPlayerService {
             memberBo.setRole("MEMBER");
             competitorMemberService.insertByBo(memberBo);
 
-            if (StageModeEnum.require(firstStage.getStageMode()).perCompetitor()) {
+            if (StageModeEnum.require(firstStage.getStageMode()).perCompetitor() && !deferCircle) {
                 // 海选/排名赛:落圈由前端指定(matchId 或尚未建圈时的 zoneIndex),
                 // 后端不再按号码/名额推导;多圈未指定会被 appendStageCompetitor 拒绝
                 checkInService.appendStageCompetitor(firstStage.getId(), competitorId, bo.getMatchId(), bo.getZoneIndex());

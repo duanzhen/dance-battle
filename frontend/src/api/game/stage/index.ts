@@ -205,7 +205,7 @@ export const exportAuditionResult = (stageId: string | number) => {
 
 /**
  * 赛段「参赛方 → 所在圈」标签(海选阵容页专用只读接口)。
- * 一次返回赛段模式/状态、圈数与 `{ competitorId: 'A圈' }` 映射,
+ * 一次返回赛段模式/状态、圈数、`{ competitorId: 'A圈' }` 映射与待分圈参赛方 ID,
  * 替代此前"取赛段 + 确保圈 + 列场次 + 列圈裁判 + 列参赛方"5 个串行请求。
  */
 export const getStageCircleLabels = (stageId: string | number) => {

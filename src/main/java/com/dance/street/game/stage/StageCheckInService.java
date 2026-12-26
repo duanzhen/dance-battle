@@ -10,6 +10,7 @@ import com.dance.street.game.domain.TStage;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.stage.audition.AuditionStage;
 import com.dance.street.game.common.enums.MatchOutcomeEnum;
+import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.common.enums.StageModeEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
 import com.dance.street.game.mapper.TMatchMapper;
@@ -25,7 +26,11 @@ import org.dromara.common.core.exception.ServiceException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,6 +60,65 @@ public class StageCheckInService {
     @Transactional(rollbackFor = Exception.class)
     public void appendStageCompetitor(Long stageId, Long competitorId) {
         appendStageCompetitor(stageId, competitorId, null, null);
+    }
+
+    /**
+     * 校验当前赛段是否允许“先签到拿号、稍后分圈”。
+     *
+     * <p>仅多圈海选草稿期允许；赛段开始后必须立即指定目标圈。</p>
+     */
+    public void assertDeferCircleAllowed(Long stageId) {
+        TStage stage = requireStage(stageId);
+        if (!StageModeEnum.AUDITION.getCode().equals(stage.getStageMode())) {
+            throw new ServiceException("仅多圈海选支持暂不分圈");
+        }
+        if (!StageConstants.STAGE_DRAFT.equals(stage.getStatus())) {
+            if (StageConstants.STAGE_GAMING.equals(stage.getStatus())) {
+                throw new ServiceException("赛段已开始，签到必须选择目标圈");
+            }
+            throw new ServiceException("赛段已结束，无法继续签到");
+        }
+        if (auditionStage.plannedCircleCount(stage) <= 1) {
+            throw new ServiceException("单圈海选会直接落圈，不支持暂不分圈");
+        }
+    }
+
+    /**
+     * 当前海选中已签到但尚未落入普通圈的参赛方 ID。
+     *
+     * <p>这是“待分圈”的唯一业务口径：有效参赛方存在，但没有任何普通圈 Participant。</p>
+     */
+    public List<Long> pendingCircleCompetitorIds(Long stageId) {
+        TStage stage = requireStage(stageId);
+        if (!StageModeEnum.AUDITION.getCode().equals(stage.getStageMode())) {
+            return List.of();
+        }
+        List<Long> activeIds = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
+                .eq(TCompetitor::getStageId, stageId)
+                .orderByAsc(TCompetitor::getId)
+                .select(TCompetitor::getId, TCompetitor::getOutcomeStatus))
+            .stream()
+            .filter(c -> c.getId() != null
+                && !OutcomeStatusEnum.WITHDRAWN.getCode().equals(c.getOutcomeStatus()))
+            .map(TCompetitor::getId)
+            .toList();
+        if (activeIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> circleIds = auditionStage.circles(stage).stream()
+            .map(TMatch::getId).filter(Objects::nonNull).toList();
+        if (circleIds.isEmpty()) {
+            return activeIds;
+        }
+        Set<Long> attached = participantMapper.selectList(Wrappers.<TMatchParticipant>lambdaQuery()
+                .in(TMatchParticipant::getMatchId, circleIds)
+                .isNotNull(TMatchParticipant::getCompetitorId)
+                .select(TMatchParticipant::getCompetitorId))
+            .stream()
+            .map(TMatchParticipant::getCompetitorId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+        return activeIds.stream().filter(id -> !attached.contains(id)).toList();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -128,8 +192,11 @@ public class StageCheckInService {
         } else if (candidates.size() == 1) {
             target = candidates.get(0);
         } else {
+            String prefix = StageConstants.STAGE_GAMING.equals(stage.getStatus())
+                ? "赛段已开始，签到必须选择目标圈；" : "";
             throw new ServiceException(
-                "请指定落圈:当前海选有 {} 圈,请传 matchId 或 zoneIndex=1..{}",
+                "{}请指定落圈:当前海选有 {} 圈,请传 matchId 或 zoneIndex=1..{}",
+                prefix,
                 candidates.size(), candidates.size());
         }
         appendParticipant(target, competitorId);
@@ -171,6 +238,10 @@ public class StageCheckInService {
             .filter(m -> attachedMatchIds.contains(m.getId()))
             .findFirst().orElse(null);
         if (source == null) {
+            // 待分圈选手只改号码时没有原圈可迁，保持待分圈状态即可。
+            if (targetMatchId == null) {
+                return;
+            }
             appendStageCompetitor(stageId, competitorId, targetMatchId);
             return;
         }
@@ -239,6 +310,83 @@ public class StageCheckInService {
             refereeSseNotifier.notifyStage(stageId, "competitors");
             log.info("海选/排名赛段[{}]解除签到:参赛方[{}]已移出圈场次", stageId, competitorId);
         }
+    }
+
+    /**
+     * 将一批待分圈参赛方统一分配到目标圈。
+     *
+     * <p>只接受 DRAFT 状态的普通海选圈，并校验所有参赛方都处于待分圈状态；
+     * 任一项不合法时整批回滚。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void assignStageCompetitorsToCircle(Long stageId, Collection<Long> competitorIds,
+                                               Long targetMatchId, Integer zoneIndex) {
+        if (competitorIds == null || competitorIds.isEmpty()) {
+            throw new ServiceException("请选择待分圈的参赛方");
+        }
+        if (competitorIds.stream().anyMatch(Objects::isNull)) {
+            throw new ServiceException("参赛方ID不能为空");
+        }
+        List<Long> ids = competitorIds.stream().distinct().toList();
+        if (ids.size() != competitorIds.size()) {
+            throw new ServiceException("参赛方ID不能重复");
+        }
+        TStage stage = requireStage(stageId);
+        if (!StageModeEnum.AUDITION.getCode().equals(stage.getStageMode())) {
+            throw new ServiceException("仅海选赛支持批量分圈");
+        }
+        if (!StageConstants.STAGE_DRAFT.equals(stage.getStatus())) {
+            throw new ServiceException("仅规划中(DRAFT)状态的赛段可批量分圈");
+        }
+        List<TMatch> matches = auditionStage.circles(stage);
+        if (matches.isEmpty()) {
+            throw new ServiceException("海选赛段尚未建立圈场次，请先创建圈");
+        }
+        List<TMatch> candidates = matches.stream()
+            .filter(m -> !StageConstants.MATCH_SETTLED.equals(m.getStatus()))
+            .toList();
+        if (candidates.isEmpty()) {
+            throw new ServiceException("当前没有可用的圈场次");
+        }
+        TMatch target;
+        if (targetMatchId != null) {
+            target = candidates.stream().filter(m -> m.getId().equals(targetMatchId)).findFirst()
+                .orElseThrow(() -> new ServiceException("目标圈场次不存在或已结算，无法分圈"));
+        } else if (zoneIndex != null) {
+            if (zoneIndex <= 0 || zoneIndex > candidates.size()) {
+                throw new ServiceException("目标圈[第{}圈]不存在或不可用", zoneIndex);
+            }
+            target = candidates.get(zoneIndex - 1);
+        } else {
+            throw new ServiceException("请指定目标圈");
+        }
+
+        Map<Long, TCompetitor> active = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
+                .eq(TCompetitor::getStageId, stageId))
+            .stream()
+            .filter(c -> c.getId() != null
+                && !OutcomeStatusEnum.WITHDRAWN.getCode().equals(c.getOutcomeStatus()))
+            .collect(Collectors.toMap(TCompetitor::getId, c -> c, (a, b) -> a));
+        List<Long> unknown = ids.stream().filter(id -> !active.containsKey(id)).toList();
+        if (!unknown.isEmpty()) {
+            throw new ServiceException("以下参赛方不属于当前赛段或已退赛: {}",
+                unknown.stream().map(String::valueOf).collect(Collectors.joining("、")));
+        }
+        Set<Long> pending = new HashSet<>(pendingCircleCompetitorIds(stageId));
+        List<Long> alreadyAssigned = ids.stream().filter(id -> !pending.contains(id)).toList();
+        if (!alreadyAssigned.isEmpty()) {
+            List<String> labels = alreadyAssigned.stream()
+                .map(active::get)
+                .filter(Objects::nonNull)
+                .map(c -> c.getName() == null ? String.valueOf(c.getId()) : c.getName())
+                .toList();
+            throw new ServiceException("以下参赛方已经分圈，不能重复批量分圈: {}", String.join("、", labels));
+        }
+
+        appendParticipants(target, ids);
+        tournamentEventNotifier.notify(stage.getTournamentId(), stageId, target.getId(), "stage");
+        refereeSseNotifier.notifyMatch(stageId, target.getId(), "competitors");
+        log.info("海选赛段[{}]批量分圈: {} 名参赛方落入场次[{}]", stageId, ids.size(), target.getId());
     }
 
     private void removeParticipant(TMatch match, Long competitorId) {
@@ -347,6 +495,61 @@ public class StageCheckInService {
         participantMapper.insert(p);
 
         log.info("参赛方[{}]落入场次[{}](slot={})", competitorId, target.getId(), newSlot);
+    }
+
+    /** 批量插入并一次性重排目标圈，避免逐个插入时反复平移槽位。 */
+    private void appendParticipants(TMatch target, List<Long> newcomerIds) {
+        List<TMatchParticipant> parts = participantMapper.selectList(Wrappers.<TMatchParticipant>lambdaQuery()
+            .eq(TMatchParticipant::getMatchId, target.getId())
+            .isNotNull(TMatchParticipant::getCompetitorId)
+            .orderByAsc(TMatchParticipant::getDisplaySlotIndex)
+            .orderByAsc(TMatchParticipant::getId));
+        Set<Long> existingIds = parts.stream()
+            .map(TMatchParticipant::getCompetitorId).filter(Objects::nonNull).collect(Collectors.toSet());
+        List<Long> addIds = newcomerIds.stream().filter(id -> !existingIds.contains(id)).distinct().toList();
+        if (addIds.isEmpty()) {
+            return;
+        }
+
+        // 先按原槽位保留已落圈选手，再追加新选手；稳定排序保证同号时已有选手在前。
+        LinkedHashSet<Long> ordered = new LinkedHashSet<>();
+        parts.stream().map(TMatchParticipant::getCompetitorId).filter(Objects::nonNull).forEach(ordered::add);
+        ordered.addAll(addIds);
+        List<Long> finalOrder = new ArrayList<>(ordered);
+        Map<Long, TCompetitor> compById = competitorMapper.selectByIds(finalOrder).stream()
+            .collect(Collectors.toMap(TCompetitor::getId, c -> c, (a, b) -> a));
+        finalOrder.sort(Comparator.comparingInt(id -> {
+            TCompetitor c = compById.get(id);
+            return c == null ? Integer.MAX_VALUE : AbstractStage.parseCompetitorNumber(c.getNumber());
+        }));
+
+        Map<Long, TMatchParticipant> existingByCompetitor = parts.stream()
+            .filter(p -> p.getCompetitorId() != null)
+            .collect(Collectors.toMap(TMatchParticipant::getCompetitorId, p -> p, (a, b) -> a));
+        for (int i = 0; i < finalOrder.size(); i++) {
+            Long competitorId = finalOrder.get(i);
+            long targetSlot = i + 1L;
+            TMatchParticipant existing = existingByCompetitor.get(competitorId);
+            if (existing != null) {
+                if (existing.getDisplaySlotIndex() == null || existing.getDisplaySlotIndex() != targetSlot) {
+                    TMatchParticipant slotUpd = new TMatchParticipant();
+                    slotUpd.setId(existing.getId());
+                    slotUpd.setDisplaySlotIndex(targetSlot);
+                    participantMapper.updateById(slotUpd);
+                }
+                continue;
+            }
+            TMatchParticipant p = new TMatchParticipant();
+            p.setTenantId(target.getTenantId());
+            p.setTournamentId(target.getTournamentId());
+            p.setMatchId(target.getId());
+            p.setCompetitorId(competitorId);
+            p.setDisplaySlotIndex(targetSlot);
+            p.setSlotKind(StageConstants.SLOT_PLAYER);
+            p.setOutcomeStatus(MatchOutcomeEnum.PENDING.getCode());
+            participantMapper.insert(p);
+        }
+        log.info("参赛方{}批量落入场次[{}],共{}人", addIds, target.getId(), addIds.size());
     }
 
     private TStage requireStage(Long stageId) {

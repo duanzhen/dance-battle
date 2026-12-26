@@ -63,4 +63,10 @@ public class CheckInBo implements Serializable {
      */
     private Integer zoneIndex;
 
+    /**
+     * 是否暂不分圈：仅多圈海选 DRAFT 状态且 CREATE 时可用。
+     * 开启后先保留参赛号码并完成签到，后续再在阵容页手动/批量分配目标圈。
+     */
+    private Boolean deferCircle;
+
 }

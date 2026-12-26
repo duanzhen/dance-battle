@@ -45,6 +45,22 @@ export const ensureAuditionCircles = (id: string | number) => {
   });
 };
 
+/**
+ * 海选批量分圈:把一批待分圈参赛方统一分配到目标圈。
+ * 后端按整批事务校验,任一人已分圈或不合法时全部回滚。
+ */
+export const assignCompetitorsCircle = (
+  stageId: string | number,
+  competitorIds: (string | number)[],
+  matchId: string | number
+) => {
+  return request({
+    url: `/game/stage/${stageId}/circle-assignments`,
+    method: 'post',
+    data: { competitorIds, matchId }
+  });
+};
+
 /** 擂台赛参赛选手弃权:弃权后不再参与排队;进行中的对决包含该选手时作废并下一位补位 */
 export const withdrawArenaCompetitor = (stageId: string | number, competitorId: string | number) => {
   return request({

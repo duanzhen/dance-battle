@@ -398,7 +398,7 @@ public class McpBusinessResources {
           Use `register_player` for one Player, or `register_players` with an `entries[]` array for a batch.
           CREATE requires `competitorNumber`; JOIN requires `competitorId`. The batch response reports per-entry errors.
           AUDITION defaults to one circle and creates it automatically. Multi-circle entry requires
-          `matchId` or `zoneIndex`.
+          `matchId` or `zoneIndex`; DRAFT `CREATE` may use `deferCircle=true` to reserve the bib and assign later.
           `cancel_player_entry` removes the entry relation without deleting the Player.
         - `manage_referees`: referee setup, assignment and scoring.
         - `manage_matches`: matches, rounds, scores and live execution.

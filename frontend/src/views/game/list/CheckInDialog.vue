@@ -3,7 +3,7 @@
     v-model="visible"
     width="600px"
     :title="editing ? '编辑签到' : '选手签到'"
-    :subtitle="editing ? '修改参赛号码与落圈，确认选手信息' : '选择参赛号码并确认选手信息'"
+    :subtitle="editing ? '修改参赛号码与落圈，确认选手信息' : (isDeferCircleActive ? '先保留参赛号码，稍后统一分圈' : '选择参赛号码并确认选手信息')"
     :icon="UserRoundCheck"
     :before-close="handleClose"
     :close-on-click-modal="false"
@@ -64,7 +64,9 @@
       <div v-if="showCircleBar" class="bg-neutral-800/50 rounded-lg p-3 border border-neutral-700">
         <div class="flex items-center justify-between mb-2">
           <label class="block text-sm font-medium text-neutral-400">分圈</label>
-          <span class="text-[10px] text-neutral-500">{{ hasCircleSelection ? `已选：${targetCircleName}` : '请选择该选手落圈' }}</span>
+          <span class="text-[10px] text-neutral-500">
+            {{ isDeferCircleActive ? '已选：暂不分圈' : hasCircleSelection ? `已选：${targetCircleName}` : (canChooseDeferCircle ? '可暂不分圈' : '请选择该选手落圈') }}
+          </span>
         </div>
         <div class="flex gap-2 overflow-x-auto scrollbar-hide pb-0.5">
           <button
@@ -80,8 +82,18 @@
               {{ c.count != null ? c.count + ' 人' : '—' }}<template v-if="c.quota !== null"> · 晋 {{ c.quota }}</template>
             </div>
           </button>
+          <button
+            v-if="canChooseDeferCircle"
+            @click="handleDeferCircle"
+            class="flex-none rounded-lg border px-3 py-2 text-left transition-all min-w-[104px]"
+            :class="isDeferCircleActive ? 'border-amber-500 bg-amber-500/10' : 'border-neutral-700 bg-neutral-900/40 hover:border-amber-500/50'"
+            title="先签到保留号码，后续在阵容页手动或批量选择圈子"
+          >
+            <div class="text-xs font-bold" :class="isDeferCircleActive ? 'text-amber-500' : 'text-neutral-200'">暂不分圈</div>
+            <div class="text-[10px] mt-0.5" :class="isDeferCircleActive ? 'text-amber-400' : 'text-neutral-500'">先拿号 · 稍后分配</div>
+          </button>
         </div>
-        <p class="mt-2 text-[10px] text-neutral-500">圈位不再按号码自动分配，请点击上方圈位手动指定</p>
+        <p class="mt-2 text-[10px] text-neutral-500">{{ circleHint }}</p>
       </div>
 
       <!-- 号码选择 -->
@@ -139,7 +151,7 @@
           <template v-if="selectedSlot">
             <span class="text-neutral-400">已选择：</span>
             <span class="text-white font-bold">号码 {{ selectedSlot.number }}</span>
-            <span v-if="selectedCircleLabel" class="text-amber-500 ml-2">· {{ selectedCircleLabel }}</span>
+            <span v-if="selectedCircleDisplayLabel" class="text-amber-500 ml-2">· {{ selectedCircleDisplayLabel }}</span>
             <span v-if="selectedSlot.competitor" class="text-green-500 ml-2"> ({{ selectedSlot.competitor.name }}) </span>
             <span v-else class="text-neutral-500 ml-2"> (空白号码 - 新增参赛) </span>
           </template>
@@ -257,6 +269,8 @@ const currentCircleMatchId = ref<string | number | null>(null);
 const competitorMatchMap = ref<Record<string, string | number>>({});
 const circleConfigCount = ref(1);
 const stageMode = ref('');
+const stageStatus = ref('');
+const deferCircle = ref(false);
 const circleQuotaList = ref<(number | null)[]>([]);
 
 // 加载分圈信息:赛段配置(circles/circleAdvanceCounts)+ 各圈当前人数(海选分圈且已生成对阵时)
@@ -267,6 +281,8 @@ const loadCircleInfo = async () => {
   currentCircleMatchId.value = null;
   competitorMatchMap.value = {};
   stageMode.value = '';
+  stageStatus.value = '';
+  deferCircle.value = false;
   circleQuotaList.value = [];
   circleConfigCount.value = 1;
   try {
@@ -277,6 +293,7 @@ const loadCircleInfo = async () => {
       return;
     }
     stageMode.value = mode;
+    stageStatus.value = stage?.status || '';
     let circles = 0;
     let quotas: number[] = [];
     try {
@@ -344,6 +361,9 @@ const loadCircleInfo = async () => {
       currentCircleMatchId.value = actual ?? null;
       if (actual != null && list.some((c) => String(c.matchId) === String(actual))) {
         selectedMatchId.value = actual;
+      } else if (stageStatus.value === 'DRAFT') {
+        // 已签到但尚无圈：编辑弹窗默认保持待分圈；点击任一真实圈即可顺便完成分圈。
+        deferCircle.value = true;
       }
     }
   } catch (error) {
@@ -456,12 +476,19 @@ const handleSelectSlot = (slot: { number: number; competitor: CompetitorVO | nul
     ElMessage.warning('该号码已被其他参赛占用，请选择空闲号码');
     return;
   }
+  if (!editing.value && slot.competitor) {
+    // 点击占用号码表示 JOIN 已有参赛单位，沿用该单位现有圈位。
+    deferCircle.value = false;
+    selectedMatchId.value = null;
+    selectedZoneIndex.value = null;
+  }
   selectedSlot.value = slot;
 };
 
 // 顶部圈栏点击指定目标圈:海选多圈一律手动选,点哪个圈就落哪个圈。
 // 已生成真圈时记录场次ID;尚未生成时记录计划圈序号,提交签到后由后端补建圈并落圈。
 const handleCircleChipClick = (c: { matchId: string | number | null }, ci: number) => {
+  deferCircle.value = false;
   if (c.matchId != null) {
     selectedMatchId.value = c.matchId;
     selectedZoneIndex.value = null;
@@ -469,6 +496,13 @@ const handleCircleChipClick = (c: { matchId: string | number | null }, ci: numbe
     selectedMatchId.value = null;
     selectedZoneIndex.value = ci + 1;
   }
+};
+
+const handleDeferCircle = () => {
+  if (!canChooseDeferCircle.value) return;
+  selectedMatchId.value = null;
+  selectedZoneIndex.value = null;
+  deferCircle.value = true;
 };
 
 // 圈卡片选中态:高亮当前手动指定的圈
@@ -501,8 +535,17 @@ const circleBar = computed(() => {
 // 海选分圈时展示顶部圈栏(圈位一律手动指定)
 const showCircleBar = computed(() => stageMode.value === 'AUDITION' && effectiveCircleCount.value > 1);
 
-// 是否已指定目标圈(海选多圈要求手动点选)
-const hasCircleSelection = computed(() => selectedMatchId.value != null || selectedZoneIndex.value != null);
+// 多圈草稿期允许暂不分圈；开赛后必须立即指定目标圈。编辑已分圈选手时不允许退回待分圈。
+const canDeferCircle = computed(() => showCircleBar.value && stageStatus.value === 'DRAFT');
+const canChooseDeferCircle = computed(() =>
+  canDeferCircle.value && (!editing.value || currentCircleMatchId.value == null)
+);
+const isDeferCircleActive = computed(() => canChooseDeferCircle.value && deferCircle.value);
+
+// 是否已指定目标圈；待分圈也算本次签到已完成分圈决策。
+const hasCircleSelection = computed(() =>
+  selectedMatchId.value != null || selectedZoneIndex.value != null || isDeferCircleActive.value
+);
 
 // 已指定目标圈在圈栏中的下标(未指定时为 -1)
 const selectedCircleIndex = computed(() => {
@@ -542,6 +585,17 @@ const targetCirclePayload = (): { matchId?: string | number; zoneIndex?: number 
 
 // 已选择摘要:补充目标圈信息
 const selectedCircleLabel = computed(() => (selectedSlot.value ? targetCircleName.value : ''));
+const selectedCircleDisplayLabel = computed(() => {
+  if (!selectedSlot.value) return '';
+  if (!editing.value && selectedSlot.value.competitor) return '沿用已有圈位';
+  if (isDeferCircleActive.value) return '暂不分圈';
+  return selectedCircleLabel.value;
+});
+const circleHint = computed(() => {
+  if (stageStatus.value === 'GAMING') return '开赛后签到必须选择仍可落圈的普通圈';
+  if (canChooseDeferCircle.value) return '可指定目标圈，也可暂不分圈，后续在阵容页手动或批量分配';
+  return '圈位不再按号码自动分配，请点击上方圈位手动指定';
+});
 
 const handleRandomSelect = () => {
   const availableSlots = numberSlots.value.filter((slot) => !slot.competitor);
@@ -609,9 +663,10 @@ const handleSubmit = async () => {
     return;
   }
 
-  // 海选多圈:圈位一律手动指定,未选圈不允许提交(后端也不再自动落圈)
-  if (showCircleBar.value && !hasCircleSelection.value) {
-    ElMessage.warning('请选择该选手落圈');
+  const joining = !editing.value && !!selectedSlot.value.competitor;
+  // 多圈海选新建时必须明确立即分圈或暂不分圈；JOIN 沿用已有参赛单位，不重新分圈。
+  if (!editing.value && !joining && showCircleBar.value && !hasCircleSelection.value) {
+    ElMessage.warning(canChooseDeferCircle.value ? '请选择目标圈或暂不分圈' : '请选择该选手落圈');
     return;
   }
 
@@ -637,16 +692,22 @@ const handleSubmit = async () => {
       });
       ElMessage.success('签到结果已更新');
     } else {
-      await checkInPlayer({
+      const payload: Parameters<typeof checkInPlayer>[0] = {
         playerId: currentPlayer.value.id,
         checkInType: selectedSlot.value.competitor ? 'JOIN' : 'CREATE',
         competitorNumber: String(selectedSlot.value.number),
         competitorId: selectedSlot.value.competitor?.id,
         name: playerName.value.trim(),
-        avatar: playerAvatar.value,
-        // 落圈由前端决定并显式传给后端(后端不再自行推导圈位)
-        ...targetCirclePayload()
-      });
+        avatar: playerAvatar.value
+      };
+      if (!joining) {
+        // 落圈由前端决定并显式传给后端；暂不分圈使用独立标志，避免漏传参数产生歧义。
+        Object.assign(payload, targetCirclePayload());
+        if (isDeferCircleActive.value) {
+          payload.deferCircle = true;
+        }
+      }
+      await checkInPlayer(payload);
       ElMessage.success('签到成功');
     }
     emit('success');
@@ -693,6 +754,9 @@ const open = (player?: PlayerVO | null) => {
   currentPlayer.value = player ?? props.player ?? null;
   editing.value = !!currentPlayer.value?.competitorId;
   selectedSlot.value = null;
+  deferCircle.value = false;
+  stageStatus.value = '';
+  currentCircleMatchId.value = null;
   playerName.value = currentPlayer.value?.name || '';
   playerAvatar.value = currentPlayer.value?.avatar || '';
   isEditing.value = false;

@@ -72,6 +72,8 @@ public class McpCompetitorTools implements IMcpTool {
             "Optional target circle match id for AUDITION/RANK."));
         properties.put("zoneIndex", Map.of("type", "integer", "minimum", 1,
             "description", "One-based target circle when matchId is unavailable."));
+        properties.put("deferCircle", Map.of("type", "boolean",
+            "description", "DRAFT-only multi-circle AUDITION option. Reserve the bib number now and assign a circle later."));
         properties.put("entries", Map.of(
             "type", "array",
             "minItems", 1,
@@ -247,6 +249,7 @@ public class McpCompetitorTools implements IMcpTool {
         bo.setAvatar(McpToolSupport.optionalString(arguments, "avatar"));
         bo.setMatchId(McpToolSupport.optionalLong(arguments, "matchId"));
         bo.setZoneIndex(McpToolSupport.optionalInt(arguments, "zoneIndex"));
+        bo.setDeferCircle(McpToolSupport.optionalBoolean(arguments, "deferCircle"));
         if (bo.getCheckInType() == null || bo.getCheckInType().isBlank()) {
             throw new ServiceException(
                 "checkInType 不能为空：CREATE 新建参赛单位，JOIN 加入已有参赛单位");
@@ -280,6 +283,8 @@ public class McpCompetitorTools implements IMcpTool {
         properties.put("avatar", Map.of("type", "string"));
         properties.put("matchId", McpToolSupport.idProperty("Optional circle match id."));
         properties.put("zoneIndex", Map.of("type", "integer", "minimum", 1));
+        properties.put("deferCircle", Map.of("type", "boolean",
+            "description", "DRAFT-only multi-circle AUDITION: reserve bib now, assign circle later."));
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
         schema.put("properties", properties);

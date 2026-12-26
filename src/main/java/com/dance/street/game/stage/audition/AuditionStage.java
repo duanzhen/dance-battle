@@ -334,6 +334,7 @@ public class AuditionStage extends AbstractStage {
             .orderByAsc(TMatch::getDisplayRow)
             .orderByAsc(TMatch::getId));
         if (zones.isEmpty()) {
+            fillPendingCircleCompetitors(vo);
             return vo;
         }
         Map<Long, Integer> zoneNoByMatch = new HashMap<>();
@@ -347,6 +348,7 @@ public class AuditionStage extends AbstractStage {
         }
         vo.setCircleCount(maxZone);
         if (zoneNoByMatch.isEmpty()) {
+            fillPendingCircleCompetitors(vo);
             return vo;
         }
         for (TMatchParticipant p : participantMapper.selectList(Wrappers.<TMatchParticipant>lambdaQuery()
@@ -358,7 +360,21 @@ public class AuditionStage extends AbstractStage {
                 vo.getLabels().put(String.valueOf(p.getCompetitorId()), circleLabel(no));
             }
         }
+        fillPendingCircleCompetitors(vo);
         return vo;
+    }
+
+    private void fillPendingCircleCompetitors(StageCircleLabelsVo vo) {
+        Set<String> assigned = new HashSet<>(vo.getLabels().keySet());
+        competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
+                .eq(TCompetitor::getStageId, vo.getStageId())
+                .orderByAsc(TCompetitor::getId)
+                .select(TCompetitor::getId, TCompetitor::getOutcomeStatus))
+            .stream()
+            .filter(c -> c.getId() != null
+                && !OutcomeStatusEnum.WITHDRAWN.getCode().equals(c.getOutcomeStatus())
+                && !assigned.contains(String.valueOf(c.getId())))
+            .forEach(c -> vo.getPendingCompetitorIds().add(String.valueOf(c.getId())));
     }
 
     private static Integer zoneNo(String displayZone) {
@@ -708,7 +724,7 @@ public class AuditionStage extends AbstractStage {
             .map(c -> c.getNumber() == null ? c.getName() : c.getName() + "(" + c.getNumber() + "号)")
             .toList();
         if (!missed.isEmpty()) {
-            throw new ServiceException("海选有 {} 名参赛者尚未落圈,无法开始:{};请先为其指定圈子"
+            throw new ServiceException("海选有 {} 名参赛者尚未分圈,无法开始:{};请先为其指定圈子"
                 + "(签到页选圈,或调用「参赛方落圈」接口)",
                 missed.size(), String.join("、", missed));
         }

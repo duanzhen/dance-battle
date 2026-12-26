@@ -237,7 +237,7 @@
               >
                 <div class="flex items-center justify-between">
                   <span class="text-[10px] font-bold text-amber-400">手动指定晋级({{ manualSelCount(match) }}/{{ match.advanceCount }})</span>
-                  <span class="text-[9px] text-neutral-500">按号码牌升序定位次</span>
+                  <span class="text-[9px] text-neutral-500">按种子位升序定位次</span>
                 </div>
                 <label
                   v-for="r in (match.roundScores || [])"

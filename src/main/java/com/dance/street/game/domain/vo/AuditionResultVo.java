@@ -25,6 +25,8 @@ public class AuditionResultVo {
     public static class CompetitorItem {
         private Long competitorId;
         private String number;
+        /** 本赛段种子位，所有同分/展示顺序统一使用 */
+        private Long seedRank;
         private String name;
         /** 所属圈(displayZone) */
         private String zone;
@@ -47,7 +49,7 @@ public class AuditionResultVo {
         private Long matchId;
         private String name;
         private String zone;
-        /** 加赛参与方(按号码升序) */
+        /** 加赛参与方(按种子位升序) */
         private List<CompetitorItem> competitors;
     }
 

@@ -115,11 +115,12 @@ class AuditionResultQuery {
         }
         items.sort(Comparator
             .comparing((AuditionResultVo.CompetitorItem i) -> i.getFinalRank() == null ? Long.MAX_VALUE : i.getFinalRank())
+            .thenComparingLong(i -> i.getSeedRank() == null ? Long.MAX_VALUE : i.getSeedRank())
             .thenComparingInt(i -> AbstractStage.parseCompetitorNumber(i.getNumber())));
         return items;
     }
 
-    /** 二海/三海…:按「加赛深度 + 圈」分组,每圈独立一份明细(多圈时互不混淆),参与方按号码升序 */
+    /** 二海/三海…:按「加赛深度 + 圈」分组,每圈独立一份明细(多圈时互不混淆),参与方按种子位升序 */
     private List<AuditionResultVo.TiebreakerItem> buildAuditionTiebreakers(List<TMatch> tbMatches,
                                                                            List<TReferee> referees,
                                                                            Map<Long, String> refNameById) {
@@ -159,7 +160,10 @@ class AuditionResultQuery {
                 for (TMatchParticipant p : parts) {
                     items.add(toCompetitorItem(p, allCompById, matchById, allScoreByRef, referees, refNameById));
                 }
-                items.sort(Comparator.comparingInt(i -> AbstractStage.parseCompetitorNumber(i.getNumber())));
+                items.sort(Comparator
+                    .comparingLong((AuditionResultVo.CompetitorItem i) ->
+                        i.getSeedRank() == null ? Long.MAX_VALUE : i.getSeedRank())
+                    .thenComparingInt(i -> AbstractStage.parseCompetitorNumber(i.getNumber())));
                 AuditionResultVo.TiebreakerItem tb = new AuditionResultVo.TiebreakerItem();
                 tb.setRound(depthEntry.getKey());
                 tb.setMatchId(group.get(0).getId());
@@ -208,6 +212,7 @@ class AuditionResultQuery {
         AuditionResultVo.CompetitorItem item = new AuditionResultVo.CompetitorItem();
         item.setCompetitorId(p.getCompetitorId());
         item.setNumber(c == null ? null : c.getNumber());
+        item.setSeedRank(c == null ? null : c.getSeedRank());
         item.setName(c == null ? null : c.getName());
         TMatch m = p.getMatchId() == null ? null : matchById.get(p.getMatchId());
         item.setZone(m == null ? null : m.getDisplayZone());
@@ -273,7 +278,7 @@ class AuditionResultQuery {
         head.add(List.of("总分"));
         // 多圈:每圈独立排名,列名点明是圈内名次,避免被当成跨圈的赛段总名次
         head.add(List.of(multiCircle ? "圈内排名" : "排名"));
-        // 排序口径与名单页「分数排名」一致:原始分降序 → 加赛(二海/三海)分降序 → 号码牌升序;
+        // 排序口径与名单页「分数排名」一致:原始分降序 → 加赛(二海/三海)分降序 → seedRank 升序;
         // 多圈时先按圈分组,与「圈内排名」列保持一致
         Map<Long, BigDecimal> tiebreakScore = auditionTiebreakScoreMap(result.getTiebreakers());
         List<String> zoneOrder = AuditionStage.circles(matchMapper, stage).stream()
@@ -311,11 +316,12 @@ class AuditionResultQuery {
         usedSheetNames.add("海选成绩");
         for (AuditionResultVo.TiebreakerItem tb : result.getTiebreakers()) {
             List<List<Object>> tbRows = new ArrayList<>();
-            // 加赛表按该轮加赛总分降序(同分再按号码牌),即「谁赢了加赛谁在前」
+            // 加赛表按该轮加赛总分降序(同分再按种子位),即「谁赢了加赛谁在前」
             List<AuditionResultVo.CompetitorItem> tbItems = new ArrayList<>(tb.getCompetitors());
             tbItems.sort(Comparator
                 .comparing((AuditionResultVo.CompetitorItem c) -> c.getScore() == null ? new BigDecimal(-1) : c.getScore())
                 .reversed()
+                .thenComparingLong(c -> c.getSeedRank() == null ? Long.MAX_VALUE : c.getSeedRank())
                 .thenComparingInt(c -> AbstractStage.parseCompetitorNumber(c.getNumber())));
             for (AuditionResultVo.CompetitorItem c : tbItems) {
                 tbRows.add(auditionExportRow(c, referees, false, zoneLabels, multiCircle, null));
@@ -433,7 +439,7 @@ class AuditionResultQuery {
     }
 
     /**
-     * 海选导出主表排序:圈序 → 原始分降序 → 加赛分降序 → 号码牌升序
+     * 海选导出主表排序:圈序 → 原始分降序 → 加赛分降序 → seedRank 升序
      * (与名单页「分数排名」同一口径,保证二海选手按加赛成绩排在前面)。
      */
     private Comparator<AuditionResultVo.CompetitorItem> auditionExportComparator(
@@ -448,9 +454,11 @@ class AuditionResultQuery {
         Comparator<AuditionResultVo.CompetitorItem> byTiebreak = Comparator.comparing(
                 (AuditionResultVo.CompetitorItem c) -> tiebreakScore.getOrDefault(c.getCompetitorId(), new BigDecimal(-1)))
             .reversed();
-        Comparator<AuditionResultVo.CompetitorItem> byNumber =
-            Comparator.comparingInt(c -> AbstractStage.parseCompetitorNumber(c.getNumber()));
-        return byZone.thenComparing(byScore).thenComparing(byTiebreak).thenComparing(byNumber);
+        Comparator<AuditionResultVo.CompetitorItem> bySeedRank = Comparator
+            .comparingLong((AuditionResultVo.CompetitorItem c) ->
+                c.getSeedRank() == null ? Long.MAX_VALUE : c.getSeedRank())
+            .thenComparingInt(c -> AbstractStage.parseCompetitorNumber(c.getNumber()));
+        return byZone.thenComparing(byScore).thenComparing(byTiebreak).thenComparing(bySeedRank);
     }
 
     /** 海选导出行:主表最后一列为排名,加赛表最后一列为结果 */

@@ -23,10 +23,10 @@
             @click="pickSort('NUMBER')"
             class="px-2.5 py-1 rounded border text-[11px] font-bold transition-colors flex items-center gap-1"
             :class="sortBtnClass('NUMBER')"
-            title="按签到时抽签的号码牌排序"
+            title="按本赛段种子位排序（首赛段种子位与签到号相同）"
           >
             <Hash class="w-3.5 h-3.5" />
-            号码排序
+            号码/种子排序
           </button>
           <button
             @click="pickSort('SCORE')"
@@ -127,9 +127,9 @@
 
     <!-- 选手列表 -->
     <div v-else :class="expanded ? '' : 'flex-1 overflow-y-auto'">
-      <div v-if="canArrange && !circleFiltered" class="flex-none px-3 sm:px-6 py-2 border-b border-neutral-800/50 text-[11px] text-neutral-500">
+      <div v-if="canArrangeSeed && !circleFiltered" class="flex-none px-3 sm:px-6 py-2 border-b border-neutral-800/50 text-[11px] text-neutral-500">
         <template v-if="sortPicked">当前为排序视图(不可拖动);再次点击排序按钮可切回拖动排序</template>
-        <template v-else>按外部抽签结果拖动排序,保存后 seedRank 依次 1..n,生成对阵时按此顺序配对</template>
+        <template v-else>按外部抽签结果拖动排序，保存后按 seedRank 顺序配对</template>
       </div>
       <div class="divide-y divide-neutral-800/50">
         <div
@@ -137,11 +137,11 @@
           :key="competitor.id"
           class="px-3 sm:px-6 py-3 sm:py-4 transition-colors"
           :class="[
-            canArrange && !circleFiltered ? 'cursor-grab' : '',
+            canArrangeSeed && !circleFiltered ? 'cursor-grab' : '',
             'hover:bg-neutral-900/50',
             dragIndex === index ? 'bg-amber-500/5 border-y border-amber-500/20' : ''
           ]"
-          :draggable="canArrange && !circleFiltered && !sortPicked"
+          :draggable="canArrangeSeed && !circleFiltered && !sortPicked"
           @dragstart="onDragStart(index, $event)"
           @dragover="onDragOver(index, $event)"
           @drop="onDrop(index)"
@@ -161,9 +161,9 @@
                 @change="togglePendingSelection(competitor.id)"
               />
             </label>
-            <!-- 海选/排名赛显示选手号码牌,其余赛制显示种子排名 -->
+            <!-- 首赛段签到号与种子位相同；后续赛段统一展示本赛段种子位 -->
             <div class="flex-shrink-0 w-12 h-12 rounded-lg bg-neutral-800 text-neutral-400 flex items-center justify-center">
-              <span class="text-lg font-bold">{{ isAudition || isRank ? competitor.number || '-' : competitor.seedRank || '-' }}</span>
+              <span class="text-lg font-bold">{{ competitor.seedRank ?? competitor.number ?? '-' }}</span>
             </div>
 
             <!-- 选手信息 -->
@@ -408,10 +408,14 @@ const isArena = computed(() => props.stageMode === 'ARENA');
 const canArrange = computed(() =>
   props.stageStatus === 'DRAFT'
   && (!props.isInitialized || competitors.value.length === 0));
+/** 外部抽签重排只对非首赛段开放；首赛段 seedRank 固定等于签到号。 */
+const canArrangeSeed = computed(() => canArrange.value && !!props.hasPrevStage);
 
-/** 号码牌数值(空/非数字排最后) */
+/** 业务顺序统一取 seedRank，首赛段该值等于签到号；旧直接构造数据才回退 number */
 const numOf = (c: CompetitorVO) => {
-  const n = parseInt(String(c.number ?? ''), 10);
+  const raw = c.seedRank ?? c.number;
+  if (raw == null || raw === '') return Number.MAX_SAFE_INTEGER;
+  const n = Number(raw);
   return Number.isNaN(n) ? Number.MAX_SAFE_INTEGER : n;
 };
 /** 参赛方累计总分;无分数返回 null */
@@ -425,8 +429,8 @@ const tiebreakScoreOf = (c: CompetitorVO): number | null => {
   return v == null ? null : v;
 };
 /**
- * 名次口径:海选为原始分降序 → 加赛分降序 → 号码升序;
- * 排名赛为官方聚合总分降序 → 号码升序。
+ * 名次口径:海选为原始分降序 → 加赛分降序 → seedRank 升序;
+ * 排名赛为官方聚合总分降序 → seedRank 升序。
  */
 const cmpScoreRank = (a: CompetitorVO, b: CompetitorVO) => {
   const byScore = (scoreOf(b) ?? -1) - (scoreOf(a) ?? -1);
@@ -435,7 +439,7 @@ const cmpScoreRank = (a: CompetitorVO, b: CompetitorVO) => {
   if (byTiebreak !== 0) return byTiebreak;
   return numOf(a) - numOf(b);
 };
-/** 当前排序是否已生效:赛段开始后默认按号码排序;赛前仅在用户点过排序按钮时生效(否则保留拖动顺序) */
+/** 当前排序是否已生效:赛段开始后默认按种子位排序;赛前仅在用户点过排序按钮时生效(否则保留拖动顺序) */
 const sortApplied = computed(() => sortPicked.value || !canArrange.value);
 /** 排序按钮样式 */
 const sortBtnClass = (mode: 'NUMBER' | 'SCORE') =>
@@ -546,7 +550,7 @@ const displayList = computed(() => {
       // 名次排序:已结算按最终名次,未结算按实时分数/加赛分推算
       list.sort((a, b) => rankKeyOf(a) - rankKeyOf(b) || cmpScoreRank(a, b));
     } else {
-      list.sort((a, b) => numOf(a) - numOf(b) || String(a.number || '').localeCompare(String(b.number || '')));
+      list.sort((a, b) => numOf(a) - numOf(b) || String(a.id).localeCompare(String(b.id)));
     }
   }
   if (isPendingCircleView.value) {
@@ -932,10 +936,10 @@ const loadCompetitors = async (silent = false) => {
   try {
     const { data } = await listCompetitor({ stageId: props.stageId, pageNum: 1, pageSize: 1000 });
     competitors.value = data || [];
-    // 海选/排名赛开始后先按号码牌排序,实际展示再由用户切换名次排序;
+    // 海选/排名赛开始后先按种子位排序,实际展示再由用户切换名次排序;
     // 其余赛制按种子排名排序;可拖拽排位时保持后端种子顺序供抽签调整
     if ((isAudition.value || isRank.value) && !canArrange.value) {
-      competitors.value.sort((a, b) => numOf(a) - numOf(b) || String(a.number || '').localeCompare(String(b.number || '')));
+      competitors.value.sort((a, b) => numOf(a) - numOf(b) || String(a.id).localeCompare(String(b.id)));
     } else {
       competitors.value.sort((a, b) => (a.seedRank || 999) - (b.seedRank || 999));
     }

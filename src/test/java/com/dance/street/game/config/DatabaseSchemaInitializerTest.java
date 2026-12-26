@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 验证 sql/game_db.sql 的建表语句解析:只保留 CREATE TABLE,
- * 忽略 DROP/SET/注释,并正确识别 17 张业务表。
+ * 忽略 DROP/SET/注释,并正确识别 18 张业务表。
  */
 class DatabaseSchemaInitializerTest {
 
@@ -101,7 +101,7 @@ class DatabaseSchemaInitializerTest {
         List<String> indexList = DatabaseSchemaInitializer.parseCreateIndexStatements(script);
 
         assertEquals(18, ddlList.size());
-        assertEquals(24, indexList.size());   // 含 uk_competitor_stage_source
+        assertEquals(26, indexList.size());   // 含首赛段号码唯一与 Player 签到号查询索引
         for (String index : indexList) {
             assertTrue(index.matches("(?is)^CREATE\\s+(UNIQUE\\s+)?INDEX.*"), "应为 CREATE INDEX 语句: " + index);
             assertFalse(index.matches("(?is)^CREATE\\s+TABLE.*"), "不应包含建表语句: " + index);

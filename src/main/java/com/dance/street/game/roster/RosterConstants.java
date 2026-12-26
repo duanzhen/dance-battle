@@ -59,7 +59,7 @@ public final class RosterConstants {
     public static final String ORDER_ZONE_RANK_ROTATE = "ZONE_RANK_ROTATE";
     /** 组排序键:分数降序 */
     public static final String ORDER_SCORE = "SCORE";
-    /** 组排序键:参赛号码升序 */
+    /** 组排序键(兼容旧配置):按来源参赛方 seedRank 升序 */
     public static final String ORDER_NUMBER = "NUMBER";
     /** 组排序键:稳定随机(按源行 id 伪随机,保证预览与落位一致) */
     public static final String ORDER_RANDOM = "RANDOM";

@@ -285,7 +285,9 @@ Resource 全部为只读且继续受 MCP Bearer 认证保护。动态资源只�
 
 `checkInType=CREATE` 必须提供号码，`JOIN` 必须提供 `competitorId`。批量结果包含
 `requested`、`succeeded`、`failed`、`registered` 和逐项 `errors`。
-海选创建后会自动建立默认单圈，可以直接签到；单圈可省略 `zoneIndex`。
+海选创建后会自动建立默认单圈，可以直接签到；单圈可省略 `zoneIndex`。首赛段签到号允许稀疏号位，
+同时写入 `Competitor.number`、`Competitor.seedRank` 和同队全部成员的 `Player.checkInNumber`；不压缩空号，
+后续补签直接创建对应号码的 Competitor，不移动已有 `seedRank`。下游赛段不再复制签到号，统一按本赛段 `seedRank` 排序。
 多圈海选在 `DRAFT` 状态可以先传 `deferCircle=true` 保留号码、稍后到阵容页手动或批量分圈；
 否则每项必须指定 `matchId` 或 `zoneIndex`。开赛前所有有效参赛方必须完成分圈，开赛后签到必须立即选圈。
 

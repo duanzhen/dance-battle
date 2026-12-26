@@ -55,7 +55,7 @@ import java.util.stream.Collectors;
  * 裁判端判罚页的信息读取与判罚提交。
  *
  * <p>从控制器搬下来时保持原有口径不变,几个容易踩的点仍在注释里:
- * 分圈海选的圈级可见性、排名赛未公布时隐藏汇总分、海选按号码排序而非槽位、
+ * 分圈海选的圈级可见性、排名赛未公布时隐藏汇总分、海选/排名按 seedRank 排序而非槽位、
  * 以及"当前场次没有参赛方时自动切到有人的进行中场次"。</p>
  *
  * @author duane
@@ -171,20 +171,24 @@ public class RefereeMatchServiceImpl implements IRefereeMatchService {
         // 排名赛 MANUAL/BATCH:公布前隐藏汇总分/排名,裁判仍可见自己的打分;
         // MANUAL 经导播台公布后即使赛段未结算也露总分。当前场次解析完成后再判定。
         boolean rankResultHidden = isRankStage && ScorePublishState.hideRankPublic(stage, match);
-        // 海选/排名赛:号码即上场顺序,直接按号码数值排序,
-        // 避免补签选手按插入顺序排在队尾(不依赖可能错位的 displaySlotIndex)
+        // 海选/排名赛:统一按本赛段 seedRank 排序。首赛段 seedRank 与签到号相同，
+        // 后续赛段由名单中间态确定，避免补签或历史号码干扰业务顺序。
         if (perCompetitorStage && !participants.isEmpty()) {
             List<Long> pids = participants.stream()
                 .map(TMatchParticipant::getCompetitorId).filter(Objects::nonNull).distinct().toList();
-            Map<Long, String> numberById = pids.isEmpty() ? Map.of()
+            Map<Long, TCompetitor> compById = pids.isEmpty() ? Map.of()
                 : competitorMapper.selectByIds(pids).stream()
-                    .collect(Collectors.toMap(TCompetitor::getId,
-                        c -> c.getNumber() == null ? "" : c.getNumber(), (a, b) -> a));
+                    .collect(Collectors.toMap(TCompetitor::getId, c -> c, (a, b) -> a));
             participants.sort(Comparator
                 .comparingInt((TMatchParticipant p) -> {
-                    String n = p.getCompetitorId() == null ? ""
-                        : numberById.getOrDefault(p.getCompetitorId(), "");
-                    return parseNumber(n);
+                    TCompetitor c = p.getCompetitorId() == null ? null : compById.get(p.getCompetitorId());
+                    if (c == null) {
+                        return Integer.MAX_VALUE;
+                    }
+                    if (c.getSeedRank() != null) {
+                        return c.getSeedRank() > Integer.MAX_VALUE ? Integer.MAX_VALUE : c.getSeedRank().intValue();
+                    }
+                    return parseNumber(c.getNumber());
                 })
                 .thenComparing(p -> p.getDisplaySlotIndex() == null ? Long.MAX_VALUE : p.getDisplaySlotIndex()));
         }
@@ -536,6 +540,7 @@ public class RefereeMatchServiceImpl implements IRefereeMatchService {
                 TCompetitor comp = partCompetitors.get(p.getCompetitorId());
                 pi.setCompetitorName(comp != null ? comp.getName() : ("选手 " + p.getCompetitorId()));
                 pi.setNumber(comp != null ? comp.getNumber() : null);
+                pi.setSeedRank(comp != null ? comp.getSeedRank() : null);
             } else {
                 pi.setCompetitorName(StageConstants.SLOT_BYE.equals(p.getSlotKind()) ? "轮空" : "待定");
             }

@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS `t_competitor` (
 );
 -- 同一赛段内,同一个来源参赛方只能被物化一次(source_competitor_id 为 NULL 的签到/外卡/手工行不受限)
 CREATE UNIQUE INDEX IF NOT EXISTS `uk_competitor_stage_source` ON `t_competitor` (`stage_id`, `source_competitor_id`);
+-- 首赛段参赛单位号码唯一;下游 number 为 NULL 不受唯一约束影响
+CREATE UNIQUE INDEX IF NOT EXISTS `uk_competitor_stage_number` ON `t_competitor` (`stage_id`, `number`);
 
 --
 -- Table structure for table `t_competitor_member`
@@ -142,6 +144,7 @@ CREATE TABLE IF NOT EXISTS `t_player` (
   `avatar` TEXT,
   `id_card` TEXT,
   `competitor_id` INTEGER,
+  `check_in_number` INTEGER,
   `tags` TEXT,
   `create_by` INTEGER,
   `create_time` TEXT,
@@ -150,6 +153,8 @@ CREATE TABLE IF NOT EXISTS `t_player` (
   `remark` TEXT,
   PRIMARY KEY (`id`)
 );
+
+CREATE INDEX IF NOT EXISTS `idx_player_check_in_number` ON `t_player` (`tournament_id`, `check_in_number`);
 
 --
 -- Table structure for table `t_referee`

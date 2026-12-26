@@ -47,6 +47,8 @@ public class RankDetailVo implements Serializable {
         private Long competitorId;
         private String name;
         private String number;
+        /** 本赛段种子位 */
+        private Long seedRank;
         private Long rankInMatch;
         /** 总分(未公布时为 null) */
         private BigDecimal scoreValue;

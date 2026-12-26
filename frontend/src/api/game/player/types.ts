@@ -29,6 +29,9 @@ export interface PlayerVO {
    */
   competitorId?: string | number | null;
 
+  /** 首赛段签到号；同一参赛单位(队伍)的全部成员相同 */
+  checkInNumber?: number | null;
+
   /**
    * 参赛选手信息（签到后返回）
    */
@@ -39,7 +42,7 @@ export interface PlayerVO {
     sourceCompetitorId: string | number | null;
     type: number;
     name: string;
-    number: string;
+    number: string | null;
     seedRank: number | null;
     finalRank: number | null;
     outcomeStatus: string | null;

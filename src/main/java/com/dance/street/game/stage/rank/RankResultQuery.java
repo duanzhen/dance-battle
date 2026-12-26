@@ -164,6 +164,7 @@ class RankResultQuery {
                 item.setCompetitorId(competitorId);
                 item.setName(competitor == null ? null : competitor.getName());
                 item.setNumber(competitor == null ? null : competitor.getNumber());
+                item.setSeedRank(competitor == null ? null : competitor.getSeedRank());
                 item.setMatchId(match.getId());
                 item.setZone(match.getDisplayZone());
                 item.setOutcomeStatus(participant.getOutcomeStatus());
@@ -186,6 +187,7 @@ class RankResultQuery {
                 i.getScore() == null ? new BigDecimal("-1") : i.getScore())
             .reversed()
             .thenComparingLong(i -> i.getRankInMatch() == null ? Long.MAX_VALUE : i.getRankInMatch())
+            .thenComparingLong(i -> i.getSeedRank() == null ? Long.MAX_VALUE : i.getSeedRank())
             .thenComparingInt(i -> AbstractStage.parseCompetitorNumber(i.getNumber())));
 
         RankResultVo vo = new RankResultVo();
@@ -441,6 +443,7 @@ class RankResultQuery {
                 TCompetitor comp = compMap.get(p.getCompetitorId());
                 c.setName(comp != null ? comp.getName() : null);
                 c.setNumber(comp != null ? comp.getNumber() : null);
+                c.setSeedRank(comp != null ? comp.getSeedRank() : null);
                 boolean hidden = ScorePublishState.hideRankPublic(stage, m);
                 c.setRankInMatch(hidden ? null : p.getRankInMatch());
                 c.setScoreValue(hidden ? null : p.getScoreValue());
@@ -450,6 +453,10 @@ class RankResultQuery {
                 }
                 comps.add(c);
             }
+            comps.sort(Comparator
+                .comparing((RankDetailVo.CompetitorRank c) ->
+                    c.getSeedRank() == null ? Long.MAX_VALUE : c.getSeedRank())
+                .thenComparingInt(c -> AbstractStage.parseCompetitorNumber(c.getNumber())));
             cr.setCompetitors(comps);
             circles.add(cr);
         }

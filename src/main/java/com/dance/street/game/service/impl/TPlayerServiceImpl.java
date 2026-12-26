@@ -23,6 +23,7 @@ import com.dance.street.game.domain.vo.TStageVo;
 import com.dance.street.game.domain.vo.TTournamentVo;
 import com.dance.street.game.domain.TCompetitor;
 import com.dance.street.game.domain.TPlayer;
+import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TCompetitorMember;
 import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TCompetitorMemberMapper;
@@ -37,6 +38,7 @@ import com.dance.street.game.service.ITCompetitorMemberService;
 import com.dance.street.game.service.TournamentEventNotifier;
 import com.dance.street.game.stage.StageService;
 import com.dance.street.game.stage.StageCheckInService;
+import com.dance.street.game.stage.FirstStageNumberService;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -71,6 +73,7 @@ public class TPlayerServiceImpl implements ITPlayerService {
     private final ITCompetitorMemberService competitorMemberService;
     private final TCompetitorMemberMapper competitorMemberMapper;
     private final StageCheckInService checkInService;
+    private final FirstStageNumberService firstStageNumberService;
     private final TournamentEventNotifier tournamentEventNotifier;
 
     /**
@@ -376,20 +379,17 @@ public class TPlayerServiceImpl implements ITPlayerService {
         if (deferCircle) {
             checkInService.assertDeferCircleAllowed(firstStage.getId());
         }
+        TStage numberStage = firstStageNumberService.requireEntryStage(firstStage.getId());
+        Integer signedCheckInNumber = null;
 
         if ("CREATE".equalsIgnoreCase(checkInType)) {
             // 5.1 新建competitor
             if (bo.getCompetitorNumber() == null || bo.getCompetitorNumber().isBlank()) {
                 throw new RuntimeException("新建参赛单位时，选手号不能为空");
             }
-            String competitorNumber = bo.getCompetitorNumber().trim();
-            long occupied = competitorMapper.selectCount(Wrappers.<TCompetitor>lambdaQuery()
-                .eq(TCompetitor::getTournamentId, tournamentId)
-                .eq(TCompetitor::getStageId, firstStage.getId())
-                .eq(TCompetitor::getNumber, competitorNumber));
-            if (occupied > 0) {
-                throw new RuntimeException("号码 " + competitorNumber + " 已被占用,请选择其他号码");
-            }
+            int checkInNumber = firstStageNumberService.parseEntryNumber(numberStage, bo.getCompetitorNumber());
+            firstStageNumberService.validateAvailable(numberStage, checkInNumber, null);
+            String competitorNumber = String.valueOf(checkInNumber);
 
             TCompetitorBo competitorBo = new TCompetitorBo();
             competitorBo.setTournamentId(tournamentId);
@@ -398,6 +398,7 @@ public class TPlayerServiceImpl implements ITPlayerService {
             competitorBo.setName(StringUtils.isNotBlank(bo.getName())
                 ? bo.getName().trim() : player.getName());
             competitorBo.setNumber(competitorNumber);
+            competitorBo.setSeedRank((long) checkInNumber);
 
             TCompetitorVo competitorVo = competitorService.insertByBo(competitorBo);
             competitorId = competitorVo.getId();
@@ -409,6 +410,7 @@ public class TPlayerServiceImpl implements ITPlayerService {
             memberBo.setPlayerId(playerId);
             memberBo.setRole("MEMBER");
             competitorMemberService.insertByBo(memberBo);
+            signedCheckInNumber = checkInNumber;
 
             if (StageModeEnum.require(firstStage.getStageMode()).perCompetitor() && !deferCircle) {
                 // 海选/排名赛:落圈由前端指定(matchId 或尚未建圈时的 zoneIndex),
@@ -440,6 +442,10 @@ public class TPlayerServiceImpl implements ITPlayerService {
                 throw new RuntimeException("该参赛单位已达到最大人数限制");
             }
 
+            int checkInNumber = firstStageNumberService.parseEntryNumber(
+                numberStage, competitorVo.getNumber());
+            firstStageNumberService.validateAvailable(numberStage, checkInNumber, competitorId);
+
             // 创建competitor_member关联
             TCompetitorMemberBo memberBo = new TCompetitorMemberBo();
             memberBo.setTournamentId(tournamentId);
@@ -447,6 +453,7 @@ public class TPlayerServiceImpl implements ITPlayerService {
             memberBo.setPlayerId(playerId);
             memberBo.setRole("MEMBER");
             competitorMemberService.insertByBo(memberBo);
+            signedCheckInNumber = checkInNumber;
 
         } else {
             throw new RuntimeException("无效的签到类型: " + checkInType);
@@ -454,6 +461,7 @@ public class TPlayerServiceImpl implements ITPlayerService {
 
         // 6. 更新player的competitorId、name、avatar
         player.setCompetitorId(competitorId);
+        player.setCheckInNumber(signedCheckInNumber);
         if (bo.getName() != null && !bo.getName().isBlank()) {
             player.setName(bo.getName().trim());
         }
@@ -504,29 +512,23 @@ public class TPlayerServiceImpl implements ITPlayerService {
             throw new RuntimeException("赛段已开始,签到结果已锁定:开赛后仅支持新增签到,不能编辑/换号/换圈");
         }
 
+        TStage numberStage = firstStageNumberService.requireEntryStage(firstStage.getId());
         boolean numberChanged = false;
+        Integer changedNumber = null;
         if (StringUtils.isNotBlank(bo.getCompetitorNumber())) {
-            String newNumber = bo.getCompetitorNumber().trim();
+            int newCheckInNumber = firstStageNumberService.parseEntryNumber(numberStage, bo.getCompetitorNumber());
+            String newNumber = String.valueOf(newCheckInNumber);
             if (!Objects.equals(competitor.getNumber(), newNumber)) {
-                long members = competitorMemberMapper.selectCount(Wrappers.<TCompetitorMember>lambdaQuery()
-                    .eq(TCompetitorMember::getCompetitorId, competitor.getId()));
-                if (members > 1) {
-                    throw new RuntimeException("该参赛单位包含多名选手,不能直接改号;请先解除本选手签到后重新签到");
-                }
-                long occupied = competitorMapper.selectCount(Wrappers.<TCompetitor>lambdaQuery()
-                    .eq(TCompetitor::getTournamentId, player.getTournamentId())
-                    .eq(TCompetitor::getStageId, firstStage.getId())
-                    .eq(TCompetitor::getNumber, newNumber)
-                    .ne(TCompetitor::getId, competitor.getId()));
-                if (occupied > 0) {
-                    throw new RuntimeException("号码 " + newNumber + " 已被占用,请选择其他号码");
-                }
+                firstStageNumberService.validateAvailable(numberStage, newCheckInNumber, competitor.getId());
                 TCompetitor upd = new TCompetitor();
                 upd.setId(competitor.getId());
                 upd.setNumber(newNumber);
+                upd.setSeedRank((long) newCheckInNumber);
                 competitorMapper.updateById(upd);
                 competitor.setNumber(newNumber);
+                competitor.setSeedRank((long) newCheckInNumber);
                 numberChanged = true;
+                changedNumber = newCheckInNumber;
             }
         }
         // 改号(原圈内按新号码重排)或指定换圈时,把参赛方从旧场次挪到目标圈并重排
@@ -546,6 +548,9 @@ public class TPlayerServiceImpl implements ITPlayerService {
             player.setAvatar(bo.getAvatar().trim());
         }
         baseMapper.updateById(player);
+        if (changedNumber != null) {
+            firstStageNumberService.syncMemberPlayers(competitor.getId(), changedNumber);
+        }
         tournamentEventNotifier.notify(player.getTournamentId(), firstStage.getId(), null, "competitor");
         return baseMapper.selectVoById(player.getId());
     }
@@ -582,7 +587,6 @@ public class TPlayerServiceImpl implements ITPlayerService {
         if (StageConstants.STAGE_GAMING.equals(firstStage.getStatus())) {
             throw new RuntimeException("赛段已开始,签到结果已锁定:开赛后仅支持新增签到,不能解除签到");
         }
-
         // 名下还有其他成员(多成员参赛方):仅解除该选手本人,参赛单位及其场次保留
         long memberCount = competitorMemberMapper.selectCount(Wrappers.<TCompetitorMember>lambdaQuery()
             .eq(TCompetitorMember::getCompetitorId, competitor.getId()));
@@ -600,7 +604,8 @@ public class TPlayerServiceImpl implements ITPlayerService {
         // updateById 默认忽略 null 字段,必须显式 set 才能清空 competitor_id
         baseMapper.update(null, Wrappers.<TPlayer>lambdaUpdate()
             .eq(TPlayer::getId, playerId)
-            .set(TPlayer::getCompetitorId, null));
+            .set(TPlayer::getCompetitorId, null)
+            .set(TPlayer::getCheckInNumber, null));
         tournamentEventNotifier.notify(player.getTournamentId(), firstStage.getId(), null, "competitor");
         log.info("选手[{}]已解除签到(参赛单位[{}])", playerId, competitor.getId());
     }

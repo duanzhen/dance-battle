@@ -170,11 +170,11 @@
 
           <!-- 信息行:号码 / 所在圈 / 标签 / 证件号 -->
           <div
-            v-if="player.competitorVo?.number || player.competitorId || player.tags || player.idCard"
+            v-if="player.checkInNumber != null || player.competitorVo?.number || player.competitorId || player.tags || player.idCard"
             class="flex flex-wrap items-center gap-1.5 border-t border-neutral-800/70 pt-2.5"
           >
-            <span v-if="player.competitorVo?.number" class="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-400">
-              NO.{{ player.competitorVo.number }}
+            <span v-if="player.checkInNumber != null || player.competitorVo?.number" class="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-400">
+              NO.{{ player.checkInNumber ?? player.competitorVo?.number }}
             </span>
             <span
               v-if="player.competitorId && circleLabelOf(player.competitorId)"
@@ -473,10 +473,10 @@ const filteredPlayers = computed(() => {
     result = result.filter((player) => player.name?.toLowerCase().includes(keyword));
   }
 
-  // 按号码排序(号码来自签到结果 competitorVo.number);不改动源数组
+  // 按号码排序(优先读 Player.checkInNumber);不改动源数组
   if (sortMode.value === 'NUMBER') {
     result = [...result].sort(
-      (a, b) => numberKeyOf(a.competitorVo?.number) - numberKeyOf(b.competitorVo?.number)
+      (a, b) => numberKeyOf(a.checkInNumber ?? a.competitorVo?.number) - numberKeyOf(b.checkInNumber ?? b.competitorVo?.number)
     );
   } else if (sortMode.value === 'CHECKIN') {
     // 按签到时间升序(签到早些的排前面);未签到的排在最后
@@ -797,7 +797,7 @@ const handleBulkCheckIn = async () => {
 const maxCompetitorNumber = () => {
   let max = 0;
   for (const p of players.value) {
-    const n = parseInt(String(p.competitorVo?.number ?? ''), 10);
+    const n = parseInt(String(p.checkInNumber ?? p.competitorVo?.number ?? ''), 10);
     if (!Number.isNaN(n) && n > max) {
       max = n;
     }

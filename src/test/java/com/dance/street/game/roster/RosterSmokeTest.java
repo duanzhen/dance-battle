@@ -184,6 +184,7 @@ class RosterSmokeTest {
             assertEquals(RosterConstants.ENTRY_ADVANCE, row.getEntryTag());
             assertEquals(OutcomeStatusEnum.PENDING.getCode(), row.getOutcomeStatus());
             assertNotNull(row.getSourceCompetitorId());
+            assertNull(row.getNumber(), "下游 Competitor 不复制签到号");
             assertTrue(row.getSeedRank() == 1L || row.getSeedRank() == 2L);
         }
 
@@ -684,8 +685,7 @@ class RosterSmokeTest {
         // 外卡身份只由 entryTag 表达;remark 不再写内部标记(旧「赛段嘉宾直加」路径的遗留)
         assertNull(xRow.getRemark(), "外卡不应把 GUEST 写进备注");
         assertEquals(2L, xRow.getSeedRank().longValue());
-        assertNotNull(xRow.getNumber());
-        assertTrue(xRow.getNumber().startsWith("G"));
+        assertNull(xRow.getNumber(), "后续赛段的 Competitor 不再保存签到号/外卡号");
 
         // ADD_SOURCE 补位:落选 F 虽不匹配默认晋级组,可显式拉入(超容时预览给出警告)
         stageService.resetStageToDraft(round16.getId());

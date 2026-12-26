@@ -322,7 +322,7 @@ class AuditionSettler {
     private void settleAuditionMatch(TMatch match, int advanceQuota,
                                      int zoneBase,
                                      Map<String, Integer> zoneAdvanced) {
-        // 手动指定晋级模式的加赛:不打分,按导播指定的人员结算(晋级者按号码牌升序排),其余淘汰
+        // 手动指定晋级模式的加赛:不打分,按导播指定的人员结算(晋级者按 seedRank 升序排),其余淘汰
         if (AuditionStage.isTiebreaker(match) && isManualTiebreakByStageId(match.getStageId())) {
             settleManualTiebreakMatch(match, advanceQuota, zoneBase, zoneAdvanced);
             return;
@@ -372,14 +372,14 @@ class AuditionSettler {
             if (cmp != 0) {
                 return cmp;
             }
-            // 非晋级线的同分:按签到时抽签的号码牌升序定先后(名次唯一,不并列)
+            // 非晋级线的同分:按本赛段种子位升序定先后(首赛段种子位即签到号)
             TCompetitor ca = compMap.get(a);
             TCompetitor cb = compMap.get(b);
-            int na = ca == null ? Integer.MAX_VALUE : AbstractStage.parseCompetitorNumber(ca.getNumber());
-            int nb = cb == null ? Integer.MAX_VALUE : AbstractStage.parseCompetitorNumber(cb.getNumber());
+            int na = orderKey(ca);
+            int nb = orderKey(cb);
             return Integer.compare(na, nb);
         });
-        // 名次 = 上面的排序位次(分数降序、同分按号码牌);晋级线上的并列由二海决出后再回写名次
+        // 名次 = 上面的排序位次(分数降序、同分按种子位);晋级线上的并列由二海决出后再回写名次
         Map<Long, Integer> ranks = new HashMap<>();
         for (int i = 0; i < sortedCids.size(); i++) {
             ranks.put(sortedCids.get(i), i + 1);
@@ -517,23 +517,23 @@ class AuditionSettler {
             return;
         }
         Map<Long, TCompetitor> compMap = competitorMap(new ArrayList<>(partIds));
-        Comparator<Long> byNumber = Comparator.comparingInt(cid -> {
+        Comparator<Long> bySeedRank = Comparator.comparingInt(cid -> {
             TCompetitor c = compMap.get(cid);
-            return c == null ? Integer.MAX_VALUE : AbstractStage.parseCompetitorNumber(c.getNumber());
+            return orderKey(c);
         });
         String zone = match.getDisplayZone();
         int alreadyAdvanced = zoneAdvanced.getOrDefault(zone, 0);
         int remaining = Math.max(0, advanceQuota - alreadyAdvanced);
-        // 指定晋级的人(限定在本场参赛方内)按号码牌升序,取满剩余名额
+        // 指定晋级的人(限定在本场参赛方内)按种子位升序,取满剩余名额
         List<Long> orderedAdvance = designated.stream()
             .filter(partIds::contains)
-            .sorted(byNumber)
+            .sorted(bySeedRank)
             .limit(remaining)
             .toList();
         Set<Long> advanceSet = new HashSet<>(orderedAdvance);
         List<Long> orderedRest = partIds.stream()
             .filter(cid -> !advanceSet.contains(cid))
-            .sorted(byNumber)
+            .sorted(bySeedRank)
             .toList();
         List<Long> ordered = new ArrayList<>(orderedAdvance);
         ordered.addAll(orderedRest);
@@ -549,8 +549,18 @@ class AuditionSettler {
         }
         zoneAdvanced.put(zone, alreadyAdvanced + orderedAdvance.size());
         markMatchSettled(match);
-        log.info("海选手动加赛[{}]结算:指定晋级{}名(按号码牌升序),其余淘汰",
+        log.info("海选手动加赛[{}]结算:指定晋级{}名(按种子位升序),其余淘汰",
             match.getId(), orderedAdvance.size());
+    }
+
+    private static int orderKey(TCompetitor c) {
+        if (c == null) {
+            return Integer.MAX_VALUE;
+        }
+        if (c.getSeedRank() != null) {
+            return c.getSeedRank() > Integer.MAX_VALUE ? Integer.MAX_VALUE : c.getSeedRank().intValue();
+        }
+        return AbstractStage.parseCompetitorNumber(c.getNumber());
     }
 
     private void markAuditionResult(Long cid, String outcome, Long finalRank,

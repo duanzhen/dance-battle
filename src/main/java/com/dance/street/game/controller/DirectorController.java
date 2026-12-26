@@ -319,7 +319,7 @@ public class DirectorController {
 
     /**
      * 海选加赛「手动指定晋级」:仅加赛场次、且赛段配置为「指定晋级人员」时可用。
-     * 指定的人由服务端按号码牌升序规范,后续「完成赛段」按此结算。
+     * 指定的人由服务端按 seedRank 升序规范,后续「完成赛段」按此结算。
      */
     @Log(title = "导播台指定加赛晋级", businessType = BusinessType.UPDATE)
     @PostMapping("/match/{id}/tiebreak-advance")

@@ -439,7 +439,8 @@ class AuditionMultiRefereeTest {
 
     /** 造 n 名选手并落进指定圈 */
     private void putPlayers(Long tid, TStageVo stage, Long matchId, int n) {
-        int existing = participantsOf(matchId).size();
+        int existing = Math.toIntExact(competitorMapper.selectCount(Wrappers.<TCompetitor>lambdaQuery()
+            .eq(TCompetitor::getStageId, stage.getId())));
         for (int i = 1; i <= n; i++) {
             TCompetitor c = new TCompetitor();
             c.setTournamentId(tid);

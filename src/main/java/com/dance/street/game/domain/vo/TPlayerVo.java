@@ -63,6 +63,11 @@ public class TPlayerVo implements Serializable {
     private Long competitorId;
 
     /**
+     * 首赛段签到号；同一参赛单位(队伍)的全部成员保存相同号码。
+     */
+    private Integer checkInNumber;
+
+    /**
      * 首个赛段参赛选手
      */
     private TCompetitorVo competitorVo;

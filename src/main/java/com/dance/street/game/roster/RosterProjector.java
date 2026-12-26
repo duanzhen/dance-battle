@@ -526,7 +526,10 @@ class RosterProjector {
             };
         }
         if (RosterConstants.ORDER_NUMBER.equals(orderBy)) {
-            return Comparator.comparingLong((TCompetitor c) -> parseNumber(c.getNumber()))
+            // 兼容旧配置值 NUMBER，但业务统一按来源赛段 seedRank 排序；
+            // number 仅保留给历史无 seedRank 的直接构造数据兜底。
+            return Comparator.comparingLong((TCompetitor c) ->
+                    c.getSeedRank() == null ? parseNumber(c.getNumber()) : c.getSeedRank())
                 .thenComparing(TCompetitor::getId);
         }
         if (RosterConstants.ORDER_RANDOM.equals(orderBy)) {

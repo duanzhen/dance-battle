@@ -72,6 +72,7 @@ public class McpBusinessPrompt {
           只有用户明确要求参赛/签到/进入某个赛段时，才使用 manage_competitors.register_player。
         - 用户要求多人签到时优先使用 manage_competitors.register_players，一次提交 entries 数组；
           每项必须明确 playerId、checkInType，CREATE 还要 competitorNumber，JOIN 还要 competitorId。
+          competitorNumber 是首赛段签到号/种子位且首赛段内唯一；JOIN 成员自动继承目标参赛单位的签到号。
           如果用户已确认占位名单或明确要求继续，不要逐个重复询问，也不要对同一批人调用 25 次单签工具。
         - 海选 Stage 创建后会自动建立默认单圈，可直接签到；单圈时 zoneIndex 可省略。
           只有多圈时才必须在 entries 中指定 matchId 或 zoneIndex；若赛事仍在 DRAFT 且用户明确要求先拿号、稍后分圈，
@@ -157,7 +158,7 @@ public class McpBusinessPrompt {
 
         4. ARENA（擂台赛）
         - 业务形态：没有固定签表和预生成对阵。generate_matches 应拒绝执行；
-          选手按 seedRank、号码顺序形成初始轮转队列。start 赛段后会立即创建并开始第一场
+          选手按 seedRank 形成初始轮转队列。start 赛段后会立即创建并开始第一场
           “队首擂主 vs 队次挑战者”，之后每次用 manage_stages.arena_next 推进下一场。
         - 轮转规则：已结算对局决定新队列。胜者回到队首继续守擂，败者排到队尾；
           平局时原擂主与挑战者都排到队尾并保持相对顺序。当前已有 GAMING 对局时不能开下一场。

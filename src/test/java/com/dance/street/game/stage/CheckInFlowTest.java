@@ -433,11 +433,13 @@ class CheckInFlowTest {
             "应说明目标圈不合法,实际: " + ex.getMessage());
     }
 
-    /** 外部抽签定序:按提交顺序写 seedRank;赛段初始化后锁定不可再改。 */
+    /** 非首赛段外部抽签定序:按提交顺序写 seedRank;赛段初始化后锁定不可再改。 */
     @Test
     void setSeedOrderLocksAfterInitialize() {
         Long tid = newTournament("外部抽签定序");
-        TStageVo stage = newAuditionStage(tid, "海选", 1, 2);
+        TStageVo stage = newAuditionStage(tid, "下游海选", 1, 2);
+        // 后创建的入口赛段插入链头，使目标 stage 成为非首赛段
+        newAuditionStage(tid, "入口海选", 1, 2);
         List<Long> ids = new ArrayList<>();
         for (int i = 1; i <= 3; i++) {
             ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i)));
@@ -462,6 +464,11 @@ class CheckInFlowTest {
         assertEquals(0L, stageMapper.selectById(stage.getId()).getIsInitialized(),
             "单圈落圈不应提前锁定名单");
         bindRefereeToCircles(stage.getId());
+        // 本用例只验证非首赛段的 seedRank 初始化锁定，不经过上游名单确认
+        TStage skipRoster = new TStage();
+        skipRoster.setId(stage.getId());
+        skipRoster.setRosterSkipped(1L);
+        stageMapper.updateById(skipRoster);
         stageService.startStage(stage.getId());
         assertEquals(1L, stageMapper.selectById(stage.getId()).getIsInitialized(), "开赛时应初始化");
         assertThrows(ServiceException.class, () -> stageService.setSeedOrder(bo),

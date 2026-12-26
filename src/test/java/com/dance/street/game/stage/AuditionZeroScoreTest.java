@@ -238,7 +238,11 @@ class AuditionZeroScoreTest {
             "加赛打 0 分的人也一个都不能进下一赛段");
         List<String> brought = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, round16.getId()))
-            .stream().map(TCompetitor::getNumber).sorted(
+            .stream().map(c -> {
+                TCompetitor source = c.getSourceCompetitorId() == null ? null
+                    : competitorMapper.selectById(c.getSourceCompetitorId());
+                return source == null ? null : source.getNumber();
+            }).filter(Objects::nonNull).sorted(
                 (a, b) -> Integer.compare(Integer.parseInt(a), Integer.parseInt(b))).toList();
         assertEquals(15, brought.size());
         assertTrue(brought.stream().noneMatch(n -> Integer.parseInt(n) >= 16),

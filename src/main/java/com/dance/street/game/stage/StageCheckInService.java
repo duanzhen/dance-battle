@@ -426,7 +426,7 @@ public class StageCheckInService {
         parts.sort(Comparator
             .comparingInt((TMatchParticipant p) -> {
                 TCompetitor c = p.getCompetitorId() == null ? null : compById.get(p.getCompetitorId());
-                return c == null ? Integer.MAX_VALUE : AbstractStage.parseCompetitorNumber(c.getNumber());
+                return orderKey(c);
             })
             .thenComparingLong(TMatchParticipant::getId));
 
@@ -457,7 +457,7 @@ public class StageCheckInService {
         if (newcomer != null) {
             for (TMatchParticipant p : parts) {
                 TCompetitor c = p.getCompetitorId() == null ? null : compById.get(p.getCompetitorId());
-                if (c == null || AbstractStage.parseCompetitorNumber(c.getNumber()) < AbstractStage.parseCompetitorNumber(newcomer.getNumber())) {
+                if (c == null || orderKey(c) < orderKey(newcomer)) {
                     insertIdx++;
                 }
             }
@@ -471,7 +471,7 @@ public class StageCheckInService {
                 .filter(p -> {
                     TCompetitor c = p.getCompetitorId() == null ? null : compById.get(p.getCompetitorId());
                     return c != null
-                        && AbstractStage.parseCompetitorNumber(c.getNumber()) >= AbstractStage.parseCompetitorNumber(newcomer.getNumber());
+                        && orderKey(c) >= orderKey(newcomer);
                 })
                 .map(TMatchParticipant::getCompetitorId)
                 .filter(Objects::nonNull)
@@ -520,7 +520,7 @@ public class StageCheckInService {
             .collect(Collectors.toMap(TCompetitor::getId, c -> c, (a, b) -> a));
         finalOrder.sort(Comparator.comparingInt(id -> {
             TCompetitor c = compById.get(id);
-            return c == null ? Integer.MAX_VALUE : AbstractStage.parseCompetitorNumber(c.getNumber());
+            return orderKey(c);
         }));
 
         Map<Long, TMatchParticipant> existingByCompetitor = parts.stream()
@@ -550,6 +550,18 @@ public class StageCheckInService {
             participantMapper.insert(p);
         }
         log.info("参赛方{}批量落入场次[{}],共{}人", addIds, target.getId(), addIds.size());
+    }
+
+    /** 所有业务顺序统一按 seedRank；无 seedRank 的旧直接构造数据才回退参赛号。 */
+    private static int orderKey(TCompetitor competitor) {
+        if (competitor == null) {
+            return Integer.MAX_VALUE;
+        }
+        if (competitor.getSeedRank() != null) {
+            return competitor.getSeedRank() > Integer.MAX_VALUE
+                ? Integer.MAX_VALUE : competitor.getSeedRank().intValue();
+        }
+        return AbstractStage.parseCompetitorNumber(competitor.getNumber());
     }
 
     private TStage requireStage(Long stageId) {

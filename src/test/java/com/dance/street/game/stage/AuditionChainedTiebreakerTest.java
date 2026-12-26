@@ -227,8 +227,15 @@ class AuditionChainedTiebreakerTest {
             "二海直接晋级的 2 人必须被带入下一赛段(否则就是现场看到的「二海晋级的人没掉了」)");
         List<String> brought = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, round16.getId()))
-            .stream().map(TCompetitor::getNumber).sorted(
+            .stream().map(c -> {
+                TCompetitor source = c.getSourceCompetitorId() == null ? null
+                    : competitorMapper.selectById(c.getSourceCompetitorId());
+                return source == null ? null : source.getNumber();
+            }).filter(Objects::nonNull).sorted(
                 (a, b) -> Integer.compare(Integer.parseInt(a), Integer.parseInt(b))).toList();
+        assertTrue(competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
+                .eq(TCompetitor::getStageId, round16.getId()))
+            .stream().allMatch(c -> c.getNumber() == null), "下游不再复制 Competitor.number");
         assertTrue(brought.contains("14") && brought.contains("15") && brought.contains("16"),
             "下一赛段应带上 14/15/16 号(实际:" + brought + ")");
     }

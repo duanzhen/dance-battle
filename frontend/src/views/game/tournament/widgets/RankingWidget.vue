@@ -91,7 +91,7 @@
             label="展示顺序"
             :model-value="sortModeValue"
             :options="[
-              { value: 'NUMBER', label: '号码排序' },
+              { value: 'NUMBER', label: '种子排序' },
               { value: 'RANK', label: '名次排序' }
             ]"
             @update:model-value="$emit('update:sortMode', $event)"
@@ -99,7 +99,7 @@
         </div>
         <p class="text-[10px] text-neutral-600 mt-2">
           展示排名赛(多维度打分)的选手排名,以表格展示,分圈时每圈一张表;是否显示分数由赛段配置决定,手动/批量公布模式下公布前自动隐藏。
-          背景颜色可设为透明;展示顺序默认按号码排序,也可切换为按名次排序。
+          背景颜色可设为透明;展示顺序默认按当前赛段种子位排序,也可切换为按名次排序。
         </p>
       </section>
     </div>
@@ -130,7 +130,7 @@ const props = defineProps<{
   tournamentId?: string | number | null;
   /** 背景颜色;空字符串 = 透明(默认深色底) */
   bgColor?: string;
-  /** 展示顺序:NUMBER=号码升序(默认) / RANK=名次升序 */
+  /** 展示顺序:NUMBER(兼容值)=seedRank 升序(默认) / RANK=名次升序 */
   sortMode?: string;
 }>();
 defineEmits<{
@@ -321,7 +321,8 @@ const name = (p: any) => {
 };
 const number = (p: any) => {
   const c = compMap.value[p?.competitorId];
-  return c?.number != null ? String(c.number) : '';
+  const value = c?.seedRank ?? p?.seedRank ?? c?.number ?? p?.number;
+  return value != null ? String(value) : '';
 };
 const numOf = (p: any) => {
   const n = parseInt(number(p), 10);

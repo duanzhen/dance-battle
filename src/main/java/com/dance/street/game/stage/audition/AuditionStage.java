@@ -60,9 +60,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AuditionStage extends AbstractStage {
 
-    public static final Comparator<TCompetitor> NUMBER_COMPARATOR =
-        Comparator.comparingInt(c -> parseCompetitorNumber(c.getNumber()));
-
     private static final String ZONE_PREFIX = "ZONE-";
     private static final ObjectMapper JSON_MAPPER = SnowflakeJson.mapper();
 
@@ -76,7 +73,7 @@ public class AuditionStage extends AbstractStage {
 
     @Override
     protected Comparator<TCompetitor> seedComparator() {
-        return NUMBER_COMPARATOR;
+        return DEFAULT_SEED_COMPARATOR;
     }
 
     @Override
@@ -437,11 +434,14 @@ public class AuditionStage extends AbstractStage {
         if (quota > 0 && ids.size() != quota) {
             throw new ServiceException("本场应指定 {} 人晋级,实际指定 {} 人", quota, ids.size());
         }
-        Map<Long, Integer> numberById = competitorMapper.selectByIds(ids).stream()
+        Map<Long, Integer> orderById = competitorMapper.selectByIds(ids).stream()
             .collect(Collectors.toMap(TCompetitor::getId,
-                c -> parseCompetitorNumber(c.getNumber()), (a, b) -> a));
+                c -> c.getSeedRank() == null
+                    ? parseCompetitorNumber(c.getNumber())
+                    : c.getSeedRank().intValue(),
+                (a, b) -> a));
         List<Long> ordered = new ArrayList<>(ids);
-        ordered.sort(Comparator.comparingInt(cid -> numberById.getOrDefault(cid, Integer.MAX_VALUE)));
+        ordered.sort(Comparator.comparingInt(cid -> orderById.getOrDefault(cid, Integer.MAX_VALUE)));
 
         TMatch upd = new TMatch();
         upd.setId(matchId);

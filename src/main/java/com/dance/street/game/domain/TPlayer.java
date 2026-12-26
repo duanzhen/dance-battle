@@ -54,6 +54,11 @@ public class TPlayer extends TenantEntity {
     private Long competitorId;
 
     /**
+     * 首赛段签到号；同一参赛单位(队伍)的全部成员保存相同号码。
+     */
+    private Integer checkInNumber;
+
+    /**
      * 标签: ["种子", "GUEST"]
      */
     private String tags;

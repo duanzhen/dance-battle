@@ -89,6 +89,9 @@
       "name": "com.dance.street.game.stage.StageCheckInService"
     },
     {
+      "name": "com.dance.street.game.stage.FirstStageNumberService"
+    },
+    {
       "name": "com.dance.street.game.stage.StageFlowQuery"
     },
     {

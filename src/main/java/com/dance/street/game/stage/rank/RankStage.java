@@ -58,9 +58,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class RankStage extends AbstractStage {
 
-    public static final Comparator<TCompetitor> NUMBER_COMPARATOR =
-        Comparator.comparingInt(c -> parseCompetitorNumber(c.getNumber()));
-
     private final RankResultQuery resultQuery;
 
     @Override
@@ -70,7 +67,7 @@ public class RankStage extends AbstractStage {
 
     @Override
     protected Comparator<TCompetitor> seedComparator() {
-        return NUMBER_COMPARATOR;
+        return DEFAULT_SEED_COMPARATOR;
     }
 
     @Override
@@ -84,7 +81,7 @@ public class RankStage extends AbstractStage {
             clearStageMatches(current.getId());
         }
         List<TCompetitor> comps = new ArrayList<>(activeCompetitorsOf(current.getId()));
-        comps.sort(NUMBER_COMPARATOR);
+        comps.sort(DEFAULT_SEED_COMPARATOR);
         TMatch m = createMatchWithFirstRound(current, "排名赛", "CENTER",
             0L, 1L, MatchModeEnum.RANKING.getCode(), StageConstants.MATCH_PENDING);
         for (int i = 0; i < comps.size(); i++) {

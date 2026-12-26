@@ -226,7 +226,11 @@ class AuditionMultiCircleTiebreakAdvanceTest {
         assertEquals(8, rosterConfirmationService.applyRoster(round8.getId()), "下游应带入 8 人");
         List<String> brought = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
                 .eq(TCompetitor::getStageId, round8.getId()))
-            .stream().map(TCompetitor::getNumber)
+            .stream().map(c -> {
+                TCompetitor source = c.getSourceCompetitorId() == null ? null
+                    : competitorMapper.selectById(c.getSourceCompetitorId());
+                return source == null ? null : source.getNumber();
+            }).filter(Objects::nonNull)
             .sorted((a, b) -> Integer.compare(Integer.parseInt(a), Integer.parseInt(b)))
             .toList();
         assertEquals(List.of("1", "2", "3", "4", "7", "8", "9", "10"), brought,

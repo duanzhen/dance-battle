@@ -304,7 +304,7 @@
                     class="text-lg font-black leading-none"
                     :class="keypadTarget?.competitorId === p.competitorId ? 'text-neutral-800' : 'text-neutral-300'"
                   >
-                    #{{ p.number || p.displaySlotIndex }}
+                    #{{ p.seedRank ?? p.number ?? p.displaySlotIndex }}
                   </div>
                   <div
                     class="text-xs font-bold truncate max-w-[88px]"
@@ -522,7 +522,7 @@
                   <h3 class="text-sm font-bold text-white">{{ p.competitorName }}</h3>
                   <div class="flex items-center gap-2">
                     <span v-if="p.rankInMatch" class="text-[9px] font-mono text-amber-400">#{{ p.rankInMatch }}</span>
-                    <span class="text-sm font-bold font-mono text-neutral-300">#{{ p.number || p.displaySlotIndex }}</span>
+                    <span class="text-sm font-bold font-mono text-neutral-300">#{{ p.seedRank ?? p.number ?? p.displaySlotIndex }}</span>
                   </div>
                 </div>
 
@@ -825,6 +825,8 @@ interface Participant {
   competitorName: string;
   /** 参赛号码(抽签号) */
   number?: string | number | null;
+  /** 本赛段种子位；逐选手赛制排序依据 */
+  seedRank?: number | null;
   displaySlotIndex: number;
   currentScore: number;
   myScore?: number;
@@ -1590,15 +1592,18 @@ const applyData = (data: any) => {
     competitorId: p.competitorId,
     competitorName: p.competitorName,
     number: p.number,
+    seedRank: p.seedRank,
     displaySlotIndex: p.displaySlotIndex,
     currentScore: Number(p.currentScore) || 0,
     myScore: p.myScore,
     rankInMatch: p.rankInMatch
   }));
-  // 海选/排名赛:号码即上场顺序,直接按号码数值排序(号码为空按槽位兜底);
+  // 海选/排名赛:统一按本赛段种子位排序;旧数据无种子位时再回退号码/槽位
   // 其余赛制按场次槽位排序
   participants.value = isPerCompetitor.value
-    ? rawParts.sort((a, b) => numValue(a.number) - numValue(b.number) || (a.displaySlotIndex || 0) - (b.displaySlotIndex || 0))
+    ? rawParts.sort((a, b) => numValue(a.seedRank) - numValue(b.seedRank)
+      || numValue(a.number) - numValue(b.number)
+      || (a.displaySlotIndex || 0) - (b.displaySlotIndex || 0))
     : rawParts.sort((a, b) => (a.displaySlotIndex || 0) - (b.displaySlotIndex || 0));
 
   // 切换场次/轮次(如 一海结算 → 二海)后,旧的选中态与输入框内容必须失效:

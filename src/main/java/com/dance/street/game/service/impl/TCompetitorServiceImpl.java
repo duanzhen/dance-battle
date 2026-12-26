@@ -28,6 +28,7 @@ import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.service.ITCompetitorService;
 import com.dance.street.game.service.TournamentEventNotifier;
 import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.stage.FirstStageNumberService;
 import org.dromara.common.core.exception.ServiceException;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +55,7 @@ public class TCompetitorServiceImpl implements ITCompetitorService {
     private final TournamentEventNotifier tournamentEventNotifier;
     private final TStageMapper stageMapper;
     private final TMatchParticipantMapper participantMapper;
+    private final FirstStageNumberService firstStageNumberService;
 
     /**
      * 查询参赛单位
@@ -207,6 +209,13 @@ public class TCompetitorServiceImpl implements ITCompetitorService {
             throw new ServiceException("参赛方不允许变更所属赛段");
         }
         TStage stage = guardCompetitorStage(before);
+        if (changed(before.getNumber(), update.getNumber())) {
+            throw new ServiceException("参赛号码只能通过首赛段签到/改号流程修改");
+        }
+        if (changed(before.getSeedRank(), update.getSeedRank())
+            && firstStageNumberService.isEntryStage(stage)) {
+            throw new ServiceException("首赛段种子位由签到号固定，不能单独修改");
+        }
         if (!StageConstants.STAGE_DRAFT.equals(stage.getStatus())
             && (changed(before.getNumber(), update.getNumber())
             || changed(before.getSeedRank(), update.getSeedRank())
@@ -297,6 +306,19 @@ public class TCompetitorServiceImpl implements ITCompetitorService {
                     .eq(TCompetitor::getSourceCompetitorId, id));
                 if (used > 0 || referenced > 0) {
                     throw new ServiceException("参赛方[{}]已被场次或下游名单引用，不能删除", id);
+                }
+                if (firstStageNumberService.isEntryStage(stage)) {
+                    List<Long> playerIds = competitorMemberMapper.selectList(
+                            Wrappers.<TCompetitorMember>lambdaQuery()
+                                .eq(TCompetitorMember::getCompetitorId, id)
+                                .select(TCompetitorMember::getPlayerId))
+                        .stream().map(TCompetitorMember::getPlayerId).filter(Objects::nonNull).toList();
+                    if (!playerIds.isEmpty()) {
+                        playerMapper.update(null, Wrappers.<TPlayer>lambdaUpdate()
+                            .in(TPlayer::getId, playerIds)
+                            .set(TPlayer::getCompetitorId, null)
+                            .set(TPlayer::getCheckInNumber, null));
+                    }
                 }
             }
         }

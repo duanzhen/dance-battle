@@ -44,6 +44,8 @@ public class RankResultVo implements Serializable {
         private static final long serialVersionUID = 1L;
         private Long competitorId;
         private String number;
+        /** 本赛段种子位，所有结果同分排序统一使用 */
+        private Long seedRank;
         private String name;
         private Long matchId;
         private String zone;

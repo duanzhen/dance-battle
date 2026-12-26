@@ -177,6 +177,8 @@ public class RefereeMatchVo implements Serializable {
         private String competitorName;
         /** 参赛号码(抽签号,海选/排名赛用于排序展示) */
         private String number;
+        /** 本赛段种子位；逐选手赛制统一按它排序 */
+        private Long seedRank;
         private Long displaySlotIndex;
         /** 该参赛方的当前累计总分(所有裁判之和) */
         private BigDecimal currentScore;

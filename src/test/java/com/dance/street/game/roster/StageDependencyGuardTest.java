@@ -213,7 +213,7 @@ class StageDependencyGuardTest {
         c.setStageId(stageId);
         c.setType(0L);
         c.setName(name);
-        c.setNumber("1");
+        c.setNumber(String.valueOf(rank));
         c.setSeedRank(rank);
         c.setFinalRank(rank);
         c.setOutcomeStatus(outcome);

@@ -43,7 +43,8 @@ CREATE TABLE `t_competitor` (
   `update_time` datetime DEFAULT NULL COMMENT '更新时间',
   `remark` varchar(500) DEFAULT NULL COMMENT '备注',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_competitor_stage_source` (`stage_id`, `source_competitor_id`)
+  UNIQUE KEY `uk_competitor_stage_source` (`stage_id`, `source_competitor_id`),
+  UNIQUE KEY `uk_competitor_stage_number` (`stage_id`, `number`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='参赛单位表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -171,13 +172,15 @@ CREATE TABLE `t_player` (
   `avatar` varchar(255) DEFAULT NULL,
   `id_card` varchar(50) DEFAULT NULL COMMENT '身份唯一标识',
   `competitor_id` bigint DEFAULT NULL COMMENT '首赛段参赛者',
+  `check_in_number` int DEFAULT NULL COMMENT '首赛段签到号(同队成员相同,不做唯一约束)',
   `tags` json DEFAULT NULL COMMENT '标签: ["种子", "GUEST"]',
   `create_by` bigint DEFAULT NULL COMMENT '创建者',
   `create_time` datetime DEFAULT NULL COMMENT '创建时间',
   `update_by` bigint DEFAULT NULL COMMENT '更新者',
   `update_time` datetime DEFAULT NULL COMMENT '更新时间',
   `remark` varchar(500) DEFAULT NULL COMMENT '备注',
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_player_check_in_number` (`tournament_id`, `check_in_number`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='选手自然人表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 

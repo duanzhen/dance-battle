@@ -267,7 +267,6 @@ public class StageRosterService {
             ? RosterConstants.ENTRY_ADVANCE : RosterConstants.ENTRY_REVIVE);
         created.setType(source.getType());
         created.setName(source.getName());
-        created.setNumber(source.getNumber());
         created.setSeedRank(seed);
         created.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         created.setRemark(source.getRemark());
@@ -324,11 +323,9 @@ public class StageRosterService {
         return false;
     }
 
-    /** 把一张外卡写成目标赛段的参赛方(可选关联选手);号码缺省自动分配 G 开头 */
+    /** 把一张外卡写成目标赛段的参赛方(可选关联选手)；下游不再保存签到号。 */
     public int copyGuestIntoStage(TStage target, RosterProjector.AssembledRow row,
                                   Set<Long> occupiedSeeds) {
-        String number = row.guestNumber != null && !row.guestNumber.isBlank()
-            ? row.guestNumber : nextGuestNumber(target);
         TCompetitor created = new TCompetitor();
         created.setTenantId(target.getTenantId());
         created.setTournamentId(target.getTournamentId());
@@ -337,7 +334,6 @@ public class StageRosterService {
         created.setEntryTag(RosterConstants.ENTRY_GUEST);
         created.setType(row.guestType == null ? 0L : row.guestType);
         created.setName(row.guestName);
-        created.setNumber(number);
         created.setSeedRank(row.seedRank);
         created.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
         competitorMapper.insert(created);
@@ -351,8 +347,8 @@ public class StageRosterService {
             competitorMemberMapper.insert(member);
         }
         occupiedSeeds.add(row.seedRank);
-        log.info("赛段[{}]物化外卡[{}](id={}, 号={}, 种子={})",
-            target.getId(), row.guestName, created.getId(), number, row.seedRank);
+        log.info("赛段[{}]物化外卡[{}](id={}, 种子={})",
+            target.getId(), row.guestName, created.getId(), row.seedRank);
         return 1;
     }
 
@@ -385,24 +381,6 @@ public class StageRosterService {
             .collect(Collectors.groupingBy(TCompetitorMember::getCompetitorId,
                 Collectors.mapping(TCompetitorMember::getPlayerId, Collectors.toList())));
     }
-
-    /** 外卡号码自动分配:已有号码里取最大数值 +1,前缀 G */
-    private String nextGuestNumber(TStage stage) {
-        List<String> numbers = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
-                .eq(TCompetitor::getStageId, stage.getId())
-                .select(TCompetitor::getNumber))
-            .stream().map(TCompetitor::getNumber).filter(Objects::nonNull).toList();
-        long maxNum = 0L;
-        for (String number : numbers) {
-            if (number.matches("\\d+")) {
-                maxNum = Math.max(maxNum, Long.parseLong(number));
-            } else if (number.matches("G\\d+")) {
-                maxNum = Math.max(maxNum, Long.parseLong(number.substring(1)));
-            }
-        }
-        return "G" + (maxNum + 1);
-    }
-
 
     // ==================== 2. 预览与大屏参赛名单视图 ====================
 

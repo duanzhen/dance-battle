@@ -61,7 +61,7 @@ public class McpCompetitorTools implements IMcpTool {
             "description", "CREATE creates a new Competitor and member link. JOIN adds the Player to competitorId."
         ));
         properties.put("competitorNumber", Map.of("type", "string",
-            "description", "Required when checkInType=CREATE. Tournament bib number."));
+            "description", "Required when checkInType=CREATE. First-stage fixed bib number/seeded slot, unique within the stage."));
         properties.put("competitorId", McpToolSupport.idProperty(
             "Required when checkInType=JOIN."));
         properties.put("name", Map.of("type", "string",
@@ -211,6 +211,7 @@ public class McpCompetitorTools implements IMcpTool {
                 item.put("playerId", player.getId());
                 item.put("name", player.getName());
                 item.put("competitorId", player.getCompetitorId());
+                item.put("checkInNumber", player.getCheckInNumber());
                 item.put("stageId", player.getCompetitorVo() == null
                     ? null : player.getCompetitorVo().getStageId());
                 registered.add(item);
@@ -276,7 +277,7 @@ public class McpCompetitorTools implements IMcpTool {
         properties.put("playerId", McpToolSupport.idProperty("Player id."));
         properties.put("checkInType", Map.of("type", "string", "enum", List.of("CREATE", "JOIN")));
         properties.put("competitorNumber", Map.of("type", "string",
-            "description", "Required when checkInType=CREATE."));
+            "description", "Required when CREATE; defines the unique first-stage bib/seeded slot."));
         properties.put("competitorId", McpToolSupport.idProperty(
             "Required when checkInType=JOIN."));
         properties.put("name", Map.of("type", "string"));

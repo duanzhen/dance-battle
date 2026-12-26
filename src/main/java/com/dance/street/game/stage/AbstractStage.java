@@ -71,6 +71,7 @@ public abstract class AbstractStage {
 
     public static final Comparator<TCompetitor> DEFAULT_SEED_COMPARATOR = Comparator
         .comparing(TCompetitor::getSeedRank, Comparator.nullsLast(Comparator.naturalOrder()))
+        .thenComparingInt(c -> parseCompetitorNumber(c.getNumber()))
         .thenComparing(TCompetitor::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
     @Autowired
@@ -116,13 +117,31 @@ public abstract class AbstractStage {
         }
     }
 
-    /** 初始化锁名单时的默认排序与 1..n 编号落库(淘汰赛重写为保留中间态已摆好的空位与座号)。 */
+    /**
+     * 初始化锁名单时的默认排序与号位补齐。
+     *
+     * <p>已有 seedRank 必须原样保留(首赛段稀疏签到号和下游中间态空位都不能被压平)；
+     * 仅给 seedRank 为空的行分配最小空闲号位。</p>
+     */
     public void initializeSeeds(List<TCompetitor> comps) {
         comps.sort(seedComparator());
-        List<Map<String, Object>> seedItems = new ArrayList<>(comps.size());
-        for (int i = 0; i < comps.size(); i++) {
-            TCompetitor c = comps.get(i);
-            c.setSeedRank((long) (i + 1));
+        Set<Long> usedSeats = new HashSet<>();
+        comps.forEach(c -> {
+            if (c.getSeedRank() != null) {
+                usedSeats.add(c.getSeedRank());
+            }
+        });
+        long nextSeat = 1L;
+        List<Map<String, Object>> seedItems = new ArrayList<>();
+        for (TCompetitor c : comps) {
+            if (c.getSeedRank() != null) {
+                continue;
+            }
+            while (usedSeats.contains(nextSeat)) {
+                nextSeat++;
+            }
+            c.setSeedRank(nextSeat);
+            usedSeats.add(nextSeat);
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", c.getId());
             item.put("seedRank", c.getSeedRank());

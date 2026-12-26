@@ -12,7 +12,7 @@
           <span class="text-white/50 flex-none" :style="fz(0.85)">晋级 {{ advanceCount }} 名</span>
         </div>
 
-        <!-- 多圈多列:每圈一列并排,只展示晋级选手,按签到号码排序 -->
+        <!-- 多圈多列:每圈一列并排,只展示晋级选手,按本赛段 seedRank 排序 -->
         <div class="flex-1 min-h-0 flex gap-2 p-2 items-stretch">
           <div v-for="col in columns" :key="col.zone" class="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
             <div class="px-2.5 py-1.5 flex-none">
@@ -251,12 +251,13 @@ const loadData = async () => {
     }
     columns.value = order.map((zone, idx) => {
       const zoneMatches = grouped.get(zone) || [];
-      // 只取晋级选手,按签到号码升序
+      // 只取晋级选手,按本赛段种子位升序（首赛段种子位与签到号相同）
       const advancers = auditionCompetitors
         .filter((c: any) => c.outcomeStatus === 'ADVANCE' && c.competitorId != null && c.zone === zone)
         .map((p: any) => ({
           competitorId: p.competitorId,
           competitorName: p.name,
+          seedRank: p.seedRank,
           scoreValue: p.score
         }))
         .sort((a: any, b: any) => numOf(a) - numOf(b));
@@ -283,7 +284,8 @@ const name = (p: any) => {
 };
 const number = (p: any) => {
   const c = compMap.value[p?.competitorId];
-  return c?.number != null ? String(c.number) : '';
+  const value = p?.seedRank ?? c?.seedRank ?? c?.number;
+  return value != null ? String(value) : '';
 };
 const numOf = (p: any) => {
   const n = parseInt(number(p), 10);

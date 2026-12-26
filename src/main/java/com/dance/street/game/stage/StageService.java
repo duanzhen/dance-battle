@@ -571,6 +571,9 @@ public class StageService {
     @Transactional(rollbackFor = Exception.class)
     public int setSeedOrder(SeedOrderBo bo) {
         TStage stage = requireStage(bo.getStageId());
+        if (stageChain.isEntry(stage)) {
+            throw new ServiceException("首赛段种子位由固定签到号决定，不能通过外部抽签重排");
+        }
         if (Long.valueOf(1L).equals(stage.getIsInitialized())) {
             throw new ServiceException("赛段已初始化,种子已锁定;无法再按抽签结果调整顺序");
         }

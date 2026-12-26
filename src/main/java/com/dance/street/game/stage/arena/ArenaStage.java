@@ -49,9 +49,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ArenaStage extends AbstractBattleStage {
 
-    public static final Comparator<TCompetitor> SEED_COMPARATOR = Comparator
-        .comparing((TCompetitor c) -> c.getSeedRank() == null ? Long.MAX_VALUE : c.getSeedRank())
-        .thenComparingInt(c -> parseCompetitorNumber(c.getNumber()));
+    public static final Comparator<TCompetitor> SEED_COMPARATOR = DEFAULT_SEED_COMPARATOR;
 
     private static final String ARENA_SKIP_PREFIX = "ARENA_SKIP:";
 

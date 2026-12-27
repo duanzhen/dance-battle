@@ -3,7 +3,7 @@
     v-model="visible"
     width="600px"
     :title="editing ? '编辑签到' : '选手签到'"
-    :subtitle="editing ? '修改参赛号码与落圈，确认选手信息' : (isDeferCircleActive ? '先保留参赛号码，稍后统一分圈' : '选择参赛号码并确认选手信息')"
+    :subtitle="editing ? '修改参赛号码与落圈，确认选手信息' : isDeferCircleActive ? '先保留参赛号码，稍后统一分圈' : '选择参赛号码并确认选手信息'"
     :icon="UserRoundCheck"
     :before-close="handleClose"
     :close-on-click-modal="false"
@@ -65,7 +65,15 @@
         <div class="flex items-center justify-between mb-2">
           <label class="block text-sm font-medium text-neutral-400">分圈</label>
           <span class="text-[10px] text-neutral-500">
-            {{ isDeferCircleActive ? '已选：暂不分圈' : hasCircleSelection ? `已选：${targetCircleName}` : (canChooseDeferCircle ? '可暂不分圈' : '请选择该选手落圈') }}
+            {{
+              isDeferCircleActive
+                ? '已选：暂不分圈'
+                : hasCircleSelection
+                  ? `已选：${targetCircleName}`
+                  : canChooseDeferCircle
+                    ? '可暂不分圈'
+                    : '请选择该选手落圈'
+            }}
           </span>
         </div>
         <div class="flex gap-2 overflow-x-auto scrollbar-hide pb-0.5">
@@ -98,16 +106,87 @@
 
       <!-- 号码选择 -->
       <div>
-        <div class="flex items-center justify-between gap-2 mb-1.5">
-          <label class="block text-sm font-medium text-neutral-400">参赛号码</label>
-          <!-- 随机取号范围:默认就近(最小的 10 个空号内),取消勾选则在阵容人数以内的全部空号里随机 -->
-          <label
-            class="flex items-center gap-1.5 text-[11px] text-neutral-400 cursor-pointer select-none"
-            title="勾选：在最小的 10 个空号里随机（号码更连续）；不勾选：在阵容人数（1~人数）以内的空号中随机"
-          >
-            <input type="checkbox" v-model="randomNearbyOnly" class="accent-amber-500 w-3.5 h-3.5" />
-            就近取号（最小 10 个空号）
-          </label>
+        <div class="flex h-6 flex-nowrap items-center justify-between gap-3 mb-1.5">
+          <label class="block flex-none text-sm font-medium text-neutral-400">参赛号码</label>
+          <div class="flex min-w-0 flex-nowrap items-center gap-2.5 overflow-x-auto scrollbar-hide">
+            <button
+              v-if="!randomSettingsExpanded"
+              type="button"
+              class="inline-flex h-5 w-5 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-neutral-700 hover:text-neutral-200"
+              title="展开取号设置"
+              @click="randomSettingsExpanded = true"
+            >
+              <ChevronDown class="w-3 h-3" />
+            </button>
+            <template v-else>
+              <!-- 预计人数:紧凑步进器,不占用独立一行;配置按赛事保存在浏览器本地 -->
+              <div
+                v-if="!editing"
+                class="inline-flex flex-none items-center rounded-md border border-neutral-700 bg-neutral-900/60 p-0.5 text-[10px] leading-none"
+                :title="`仅本次签到生效；随机取号上限 ${randomNumberLimit}（${expectedParticipantCount != null ? '按预计人数' : '按名单人数'}）；清空表示不配置`"
+              >
+                <span class="px-1 text-neutral-500">预计人数</span>
+                <button
+                  type="button"
+                  class="inline-flex h-5 w-5 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
+                  :disabled="expectedParticipantCount == null"
+                  title="减少 1 人"
+                  @click="adjustExpectedParticipantCount(-1)"
+                >
+                  <Minus class="w-2.5 h-2.5" />
+                </button>
+                <input
+                  v-if="expectedCountEditing"
+                  ref="expectedCountInputRef"
+                  v-model="expectedCountDraft"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="4"
+                  class="h-5 w-8 rounded border-0 bg-transparent p-0 text-center font-mono text-[10px] font-bold leading-none outline-none appearance-none"
+                  :class="expectedParticipantCount != null ? 'text-amber-400' : 'text-neutral-400'"
+                  aria-label="预计人数，清空表示不配置"
+                  @keydown.enter.prevent="($event.currentTarget as HTMLInputElement).blur()"
+                  @keydown.esc.prevent="cancelExpectedParticipantCountEdit"
+                  @blur="commitExpectedParticipantCountEdit"
+                />
+                <button
+                  v-else
+                  type="button"
+                  class="h-5 w-8 cursor-text rounded border-0 bg-transparent p-0 text-center font-mono text-[10px] font-bold leading-none outline-none appearance-none"
+                  :class="expectedParticipantCount != null ? 'text-amber-400' : 'text-neutral-400'"
+                  title="点击输入预计人数；清空表示不配置"
+                  @click="beginExpectedParticipantCountEdit"
+                >
+                  {{ expectedParticipantCount ?? '' }}
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex h-5 w-5 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
+                  :disabled="expectedParticipantCount != null && expectedParticipantCount >= 9999"
+                  title="增加 1 人"
+                  @click="adjustExpectedParticipantCount(1)"
+                >
+                  <Plus class="w-2.5 h-2.5" />
+                </button>
+              </div>
+              <!-- 随机取号范围:默认就近(最小的 10 个空号内),取消勾选则在有效上限内的全部空号里随机 -->
+              <label
+                class="flex flex-none items-center gap-1.5 text-[11px] text-neutral-400 cursor-pointer select-none"
+                :title="`勾选：在有效取号上限内最小的 10 个空号里随机（号码更连续）；不勾选：在 1~${randomNumberLimit} 的全部空号中随机`"
+              >
+                <input type="checkbox" v-model="randomNearbyOnly" class="accent-amber-500 w-3.5 h-3.5" />
+                就近取号（最小 10 个空号）
+              </label>
+              <button
+                type="button"
+                class="inline-flex h-5 w-5 flex-none items-center justify-center rounded text-neutral-500 transition-colors hover:bg-neutral-700 hover:text-neutral-200"
+                title="收起取号设置"
+                @click="randomSettingsExpanded = false"
+              >
+                <ChevronUp class="w-3 h-3" />
+              </button>
+            </template>
+          </div>
         </div>
         <div ref="slotListRef" class="space-y-1.5 max-h-64 overflow-y-auto pr-2 scrollbar-hide">
           <div
@@ -214,7 +293,7 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick } from 'vue';
-import { Pencil, User, UserRoundCheck, Ban } from 'lucide-vue-next';
+import { Pencil, User, UserRoundCheck, Ban, Minus, Plus, ChevronDown, ChevronUp } from 'lucide-vue-next';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { PlayerVO } from '@/api/game/player/types';
 import { CompetitorVO } from '@/api/game/competitor/types';
@@ -246,9 +325,20 @@ const submitting = ref(false);
 const editing = ref(false);
 const competitors = ref<CompetitorVO[]>([]);
 const playerCount = ref(0);
+/** 预计人数按赛事保存在前端本地存储，不提交后端；null 表示不配置，填写后优先作为随机取号上限。 */
+const expectedParticipantCount = ref<number | null>(null);
+const expectedCountEditing = ref(false);
+const expectedCountDraft = ref('');
+const expectedCountInputRef = ref<HTMLInputElement | null>(null);
+const expectedCountStorageKey = computed(() => `dance-battle:checkin-expected-count:${props.tournamentId}`);
+const randomNumberLimit = computed(() =>
+  !editing.value && expectedParticipantCount.value != null ? expectedParticipantCount.value : playerCount.value
+);
 const selectedSlot = ref<{ number: number; competitor: CompetitorVO | null } | null>(null);
 /** 随机取号范围(默认勾选):true=只在最小的 10 个空号里随机;false=阵容人数以内的全部空号随机 */
 const randomNearbyOnly = ref(true);
+/** 预计人数/就近取号默认折叠，避免挤占号码列表空间 */
+const randomSettingsExpanded = ref(false);
 const playerName = ref('');
 const playerAvatar = ref('');
 const currentPlayer = ref<PlayerVO | null>(null);
@@ -396,6 +486,100 @@ const scrollToFirstFreeSlot = async () => {
   await scrollToSlot(firstFree.number);
 };
 
+/** 根据名单人数或预计人数重建号码列表；预计人数填写后，号码列表至少覆盖到该范围。 */
+const rebuildNumberSlots = () => {
+  const selectedNumber = selectedSlot.value?.number ?? null;
+  const usedNumbers = competitors.value.map((c) => parseInt(c.number || '0')).filter((n) => !isNaN(n) && n > 0);
+  const maxUsed = usedNumbers.length > 0 ? Math.max(...usedNumbers) : 0;
+  const maxNumber = Math.max(20, playerCount.value + 20, randomNumberLimit.value + 20, maxUsed);
+
+  const competitorMap = new Map<number, CompetitorVO>();
+  competitors.value.forEach((c) => {
+    const num = parseInt(c.number || '0');
+    if (!isNaN(num) && num > 0) {
+      competitorMap.set(num, c);
+    }
+  });
+
+  numberSlots.value = [];
+  for (let i = 1; i <= maxNumber; i++) {
+    numberSlots.value.push({
+      number: i,
+      competitor: competitorMap.get(i) || null
+    });
+  }
+  if (selectedNumber != null) {
+    selectedSlot.value = numberSlots.value.find((slot) => slot.number === selectedNumber) ?? null;
+  }
+};
+
+const adjustExpectedParticipantCount = (delta: number) => {
+  if (delta < 0) {
+    if (expectedParticipantCount.value == null) return;
+    const next = expectedParticipantCount.value + delta;
+    expectedParticipantCount.value = next > 0 ? next : null;
+  } else {
+    const base = expectedParticipantCount.value ?? Math.max(0, playerCount.value);
+    expectedParticipantCount.value = Math.min(9999, base + delta);
+  }
+  persistExpectedParticipantCount(expectedParticipantCount.value);
+  rebuildNumberSlots();
+};
+
+const readExpectedParticipantCount = (): number | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(expectedCountStorageKey.value);
+    if (raw == null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0 ? Math.min(9999, Math.floor(parsed)) : null;
+  } catch (e) {
+    console.warn('读取预计人数配置失败', e);
+    return null;
+  }
+};
+
+const persistExpectedParticipantCount = (value: number | null) => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(expectedCountStorageKey.value, JSON.stringify(value));
+  } catch (e) {
+    console.warn('保存预计人数配置失败', e);
+  }
+};
+
+const beginExpectedParticipantCountEdit = async () => {
+  expectedCountDraft.value = expectedParticipantCount.value == null ? '' : String(expectedParticipantCount.value);
+  expectedCountEditing.value = true;
+  await nextTick();
+  expectedCountInputRef.value?.focus();
+  expectedCountInputRef.value?.select();
+};
+
+const commitExpectedParticipantCountEdit = () => {
+  if (!expectedCountEditing.value) return;
+  const raw = expectedCountDraft.value.trim();
+  if (raw === '') {
+    expectedParticipantCount.value = null;
+    persistExpectedParticipantCount(null);
+    rebuildNumberSlots();
+  } else {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) {
+      expectedParticipantCount.value = parsed > 0 ? Math.min(9999, Math.floor(parsed)) : null;
+      persistExpectedParticipantCount(expectedParticipantCount.value);
+      rebuildNumberSlots();
+    }
+  }
+  expectedCountDraft.value = expectedParticipantCount.value == null ? '' : String(expectedParticipantCount.value);
+  expectedCountEditing.value = false;
+};
+
+const cancelExpectedParticipantCountEdit = () => {
+  expectedCountDraft.value = expectedParticipantCount.value == null ? '' : String(expectedParticipantCount.value);
+  expectedCountEditing.value = false;
+};
+
 const loadCompetitors = async () => {
   loading.value = true;
   try {
@@ -419,7 +603,6 @@ const loadCompetitors = async () => {
       console.warn('加载选手总数失败:', e);
       playerCount.value = 0;
     }
-
     const response = await listCompetitor({
       tournamentId: props.tournamentId,
       stageId: props.stageId,
@@ -428,27 +611,7 @@ const loadCompetitors = async () => {
     });
     competitors.value = response.data || [];
 
-    // 号码列表范围:阵容人数 + 20(至少 20 个),手动选号可滚到"阵容人数 + 20"的位置;
-    // 已有号码超出该范围时以最大已用号码兜底,避免把已占用的座位挤出列表
-    const usedNumbers = competitors.value.map((c) => parseInt(c.number || '0')).filter((n) => !isNaN(n) && n > 0);
-    const maxUsed = usedNumbers.length > 0 ? Math.max(...usedNumbers) : 0;
-    const maxNumber = Math.max(20, playerCount.value + 20, maxUsed);
-
-    const competitorMap = new Map<number, CompetitorVO>();
-    competitors.value.forEach((c) => {
-      const num = parseInt(c.number || '0');
-      if (!isNaN(num) && num > 0) {
-        competitorMap.set(num, c);
-      }
-    });
-
-    numberSlots.value = [];
-    for (let i = 1; i <= maxNumber; i++) {
-      numberSlots.value.push({
-        number: i,
-        competitor: competitorMap.get(i) || null
-      });
-    }
+    rebuildNumberSlots();
     // 编辑模式:预选当前选手已占用的号码
     if (editing.value && currentPlayer.value?.competitorId) {
       const ownNumber = competitors.value.find((c) => String(c.id) === String(currentPlayer.value?.competitorId))?.number;
@@ -537,15 +700,11 @@ const showCircleBar = computed(() => stageMode.value === 'AUDITION' && effective
 
 // 多圈草稿期允许暂不分圈；开赛后必须立即指定目标圈。编辑已分圈选手时不允许退回待分圈。
 const canDeferCircle = computed(() => showCircleBar.value && stageStatus.value === 'DRAFT');
-const canChooseDeferCircle = computed(() =>
-  canDeferCircle.value && (!editing.value || currentCircleMatchId.value == null)
-);
+const canChooseDeferCircle = computed(() => canDeferCircle.value && (!editing.value || currentCircleMatchId.value == null));
 const isDeferCircleActive = computed(() => canChooseDeferCircle.value && deferCircle.value);
 
 // 是否已指定目标圈；待分圈也算本次签到已完成分圈决策。
-const hasCircleSelection = computed(() =>
-  selectedMatchId.value != null || selectedZoneIndex.value != null || isDeferCircleActive.value
-);
+const hasCircleSelection = computed(() => selectedMatchId.value != null || selectedZoneIndex.value != null || isDeferCircleActive.value);
 
 // 已指定目标圈在圈栏中的下标(未指定时为 -1)
 const selectedCircleIndex = computed(() => {
@@ -604,19 +763,14 @@ const handleRandomSelect = () => {
     return;
   }
   let candidates: typeof availableSlots;
+  const withinLimit = availableSlots.filter((slot) => slot.number <= randomNumberLimit.value);
   if (randomNearbyOnly.value) {
     // 默认「就近」:号码列表已按号升序,取最小的 10 个空号随机,号码更连续(空号不足 10 个就全用)
-    let withinPlayerCount = availableSlots.filter((slot) => slot.number <= playerCount.value);
-    if (withinPlayerCount.length === 0) {
-      withinPlayerCount = availableSlots;
-    }
-    candidates = withinPlayerCount.slice(0, 10);
+    const preferred = withinLimit.length > 0 ? withinLimit : availableSlots;
+    candidates = preferred.slice(0, 10);
   } else {
-    // 不勾选:在"阵容人数以内"的全部空闲号码里随机(号码被占满时退回全部空号,避免无法签到)
-    candidates = availableSlots.filter((slot) => slot.number <= playerCount.value);
-    if (candidates.length === 0) {
-      candidates = availableSlots;
-    }
+    // 不勾选:在有效取号上限内随机；上限优先取预计人数，未设置时取名单人数。
+    candidates = withinLimit.length > 0 ? withinLimit : availableSlots;
   }
   const picked = candidates[Math.floor(Math.random() * candidates.length)];
   selectedSlot.value = picked;
@@ -753,6 +907,10 @@ const handleCancelCheckIn = async () => {
 const open = (player?: PlayerVO | null) => {
   currentPlayer.value = player ?? props.player ?? null;
   editing.value = !!currentPlayer.value?.competitorId;
+  expectedCountEditing.value = false;
+  expectedParticipantCount.value = readExpectedParticipantCount();
+  expectedCountDraft.value = expectedParticipantCount.value == null ? '' : String(expectedParticipantCount.value);
+  randomSettingsExpanded.value = false;
   selectedSlot.value = null;
   deferCircle.value = false;
   stageStatus.value = '';

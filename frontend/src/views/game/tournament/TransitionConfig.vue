@@ -117,6 +117,16 @@
         >
           <div class="flex items-center justify-between gap-2 px-1 pb-1">
             <span class="text-[11px] font-bold text-amber-400/90">待落位 · {{ holdingItems.length }} 人</span>
+            <button
+              v-if="canRotateFillHolding"
+              :disabled="rotatingHolding"
+              class="px-2 py-1 rounded border border-amber-500/40 bg-amber-500/10 text-amber-400 text-[10px] hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+              title="仅处理带圈信息的待落位选手，按 A1、B1、C1、A2… 填入空位；已落位人员不动"
+              @click="rotateFillHolding"
+            >
+              <ListOrdered class="w-3 h-3" />
+              {{ rotatingHolding ? '填充中...' : '按圈轮转填充' }}
+            </button>
           </div>
           <div v-if="holdingItems.length > 0" class="flex flex-wrap gap-1 px-1 pb-0.5">
             <div
@@ -145,7 +155,9 @@
             </div>
           </div>
           <p v-else class="px-1 pb-0.5 text-[10px] text-neutral-500">空置位:把名单里的选手拖到这里可取消落位(这个人不再占座位号)。</p>
-          <p class="px-1 text-[10px] text-neutral-500">多入口汇合不自动排座:把每个人拖到座位;有待落位的人时不能确认名单。</p>
+          <p class="px-1 text-[10px] text-neutral-500">
+            多入口汇合不自动排座:多圈海选可点右上角「按圈轮转填充」，也可手动拖到座位；有待落位的人时不能确认名单。
+          </p>
         </div>
 
         <!-- 淘汰赛:左半区/右半区对战树(名单即对阵框架,空位照常占位) -->
@@ -498,7 +510,9 @@
             </button>
           </div>
           <p class="text-[11px] text-neutral-500 leading-relaxed">替换/顶位不再删除被挤下来的人:他会进入待落座区,可再拖到座位。</p>
-          <p v-if="rosterWaitingSource" class="text-[11px] text-amber-400/90 leading-relaxed">上游还有赛段没结束:现在只能加到待落座区,等来源结算后再落座。</p>
+          <p v-if="rosterWaitingSource" class="text-[11px] text-amber-400/90 leading-relaxed">
+            上游还有赛段没结束:现在只能加到待落座区,等来源结算后再落座。
+          </p>
           <p v-if="addPlacement === 'HOLDING'" class="text-[11px] text-neutral-600 leading-relaxed">
             新人先加到待落座区,不占座位;由导播拖到座位后再确认名单。
           </p>
@@ -516,7 +530,12 @@
             placeholder="选择要替换的人或空位"
             filterable
           >
-            <el-option v-for="it in listItems" :key="itemKeyOf(it)" :label="`#${it.seedRank ?? '-'} ${it.name || '未命名'}${it.number ? ' · ' + it.number : ''}`" :value="itemKeyOf(it)" />
+            <el-option
+              v-for="it in listItems"
+              :key="itemKeyOf(it)"
+              :label="`#${it.seedRank ?? '-'} ${it.name || '未命名'}${it.number ? ' · ' + it.number : ''}`"
+              :value="itemKeyOf(it)"
+            />
             <!-- 也可以直接落到空位上(空位不占人,只是把新人放到那个位置) -->
             <el-option v-for="n in emptySlots" :key="'slot-' + n" :label="`#${n} 空位`" :value="'slot:' + n" />
           </el-select>
@@ -747,7 +766,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ArrowRight, SlidersHorizontal, Lock, RotateCcw, UserPlus, UserMinus } from 'lucide-vue-next';
+import { ArrowRight, SlidersHorizontal, Lock, RotateCcw, UserPlus, UserMinus, ListOrdered } from 'lucide-vue-next';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import GameDialog from '@/components/GameDialog/index.vue';
 import { getStage, listStage, adjustStageAdvancement } from '@/api/game/stage';
@@ -759,6 +778,7 @@ import {
   deleteRosterOverrides,
   getRosterPreview,
   rebuildStageRoster,
+  reorderStageRoster,
   moveRosterRow,
   addRosterRow,
   removeRosterRows
@@ -951,6 +971,7 @@ const dragIndex = ref<number | null>(null);
 const hoverIndex = ref<number | null>(null);
 /** 待落位区拖动:index 是 holdingItems 里的下标 */
 const dragHoldingIndex = ref<number | null>(null);
+const rotatingHolding = ref(false);
 const holdingHover = ref(false);
 /** 擂台赛出场队列的拖动状态(1 号位=擂主) */
 const arenaDragIndex = ref<number | null>(null);
@@ -988,6 +1009,80 @@ const seatItems = computed<any[]>(() => listItems.value.filter((i) => Number(i.s
 /** 待落位的人(没有座位号):确认名单前必须全部拖到座位上 */
 const holdingItems = computed<any[]>(() => listItems.value.filter((i) => !(Number(i.seedRank) > 0)));
 
+interface CircleQueueSource {
+  sourceStageId: string;
+  zone: string;
+  zoneNo: number;
+}
+
+/** 来源组 ID → 来源赛段 / 圈分区(ZONE-n)。用于待落位区按圈轮转快捷填充。 */
+const circleZoneByGroupId = computed(() => {
+  const map = new Map<string, CircleQueueSource>();
+  rosters.value.forEach((r: any) => {
+    groupsOfRoster(r).forEach((g: any) => {
+      const zone = String(g?.zone || '');
+      if (g?.id != null && /^ZONE-\d+$/.test(zone)) {
+        map.set(String(g.id), {
+          sourceStageId: String(g.sourceStageId ?? r.sourceStageId ?? ''),
+          zone,
+          zoneNo: Number(zone.replace('ZONE-', ''))
+        });
+      }
+    });
+  });
+  return map;
+});
+
+/** 按圈分组并保持每组内名次顺序:同圈 finalRank 在来源赛段内随圈内名次单调递增。 */
+const holdingQueuesByCircle = computed(() => {
+  const groups = new Map<string, { source: CircleQueueSource; rows: { item: any; index: number }[] }>();
+  holdingItems.value.forEach((item: any, index: number) => {
+    if (!rowAdjustable(item) || item?.sourceGroupId == null) return;
+    const source = circleZoneByGroupId.value.get(String(item.sourceGroupId));
+    if (!source) return;
+    const key = `${source.sourceStageId}:${source.zone}`;
+    const group = groups.get(key) || { source, rows: [] };
+    group.rows.push({ item, index });
+    groups.set(key, group);
+  });
+  return [...groups.entries()]
+    .sort((a, b) => a[1].source.zoneNo - b[1].source.zoneNo || a[1].source.sourceStageId.localeCompare(b[1].source.sourceStageId))
+    .map(([, group]) => ({
+      sourceStageId: group.source.sourceStageId,
+      zone: group.source.zone,
+      items: group.rows
+        .slice()
+        .sort((a, b) => {
+          const ra = Number(a.item?.finalRank);
+          const rb = Number(b.item?.finalRank);
+          const fa = Number.isFinite(ra) && ra > 0 ? ra : Number.MAX_SAFE_INTEGER;
+          const fb = Number.isFinite(rb) && rb > 0 ? rb : Number.MAX_SAFE_INTEGER;
+          return fa - fb || a.index - b.index;
+        })
+        .map((row) => row.item)
+    }));
+});
+
+/** 同一多圈来源已结算且至少有两个非空圈时，才提供轮转填充。 */
+const canRotateFillHolding = computed(() => {
+  const queues = holdingQueuesByCircle.value;
+  const sourceIds = new Set(queues.map((q) => q.sourceStageId));
+  return !rosterReadonly.value && overridePreview.value?.ready === true && queues.length > 1 && sourceIds.size === 1;
+});
+
+/** A1、B1、C1、A2、B2、C2… */
+const roundRobinHoldingItems = computed(() => {
+  const queues = holdingQueuesByCircle.value.map((q) => q.items);
+  const out: any[] = [];
+  const max = Math.max(0, ...queues.map((q) => q.length));
+  for (let rankIndex = 0; rankIndex < max; rankIndex++) {
+    queues.forEach((queue) => {
+      if (rankIndex < queue.length) out.push(queue[rankIndex]);
+    });
+  }
+  return out;
+});
+
 /** 名单还差多少人到计划规模:多出来的位置显示为空位 */
 const emptySlots = computed(() => {
   const cap = Number(overridePreview.value?.capacity || 0);
@@ -1000,6 +1095,48 @@ const emptySlots = computed(() => {
   }
   return out;
 });
+
+/** 快捷填充可用的空座位。容量未配置时，按已落座最大号继续向后补。 */
+const seatsForHoldingFill = computed(() => {
+  const needed = roundRobinHoldingItems.value.length;
+  if (needed <= 0) return [];
+  const cap = Number(overridePreview.value?.capacity || targetStage.value?.teamCountStart || 0);
+  const used = new Set(seatItems.value.map((i) => Number(i.seedRank)).filter((n) => Number.isFinite(n) && n > 0));
+  const upper = cap > 0 ? cap : Math.max(0, ...used) + needed;
+  const out: number[] = [];
+  for (let seat = 1; seat <= upper && out.length < needed; seat++) {
+    if (!used.has(seat)) out.push(seat);
+  }
+  return out;
+});
+
+/** 待落位区快捷填充:不移动已落座人员，只将圈内选手轮转写入当前空位。 */
+const rotateFillHolding = async () => {
+  const p = firstRoster.value;
+  const ordered = roundRobinHoldingItems.value;
+  const seats = seatsForHoldingFill.value;
+  if (!p || ordered.length === 0 || seats.length === 0) {
+    ElMessage.warning('当前没有可填的圈内待落位选手或空座位');
+    return;
+  }
+  rotatingHolding.value = true;
+  try {
+    const assignments = ordered.slice(0, seats.length).map((item, index) => ({
+      overrideId: item.overrideId ?? undefined,
+      sourceCompetitorId: item.sourceCompetitorId ?? undefined,
+      seedRank: seats[index]
+    }));
+    await reorderStageRoster(p.id, { items: assignments });
+    await refreshOverrideTargets();
+    const left = Math.max(0, holdingItems.value.length);
+    ElMessage.success(left > 0 ? `已轮转落位 ${assignments.length} 人，还有 ${left} 人留在待落位区` : `已按圈轮转落位 ${assignments.length} 人`);
+  } catch (e: any) {
+    notifyError(e, '轮转填充失败');
+    await refreshOverrideTargets();
+  } finally {
+    rotatingHolding.value = false;
+  }
+};
 
 /** 名单按出场次序排列(只含已落位的人;落位预览、分组预览、对战树共用) */
 const rosterRows = computed<any[]>(() => [...seatItems.value].sort((a, b) => Number(a.seedRank ?? 0) - Number(b.seedRank ?? 0)));
@@ -1136,7 +1273,9 @@ const dropChoiceSeed = ref(0);
 const dropChoicePlacement = ref<'INSERT' | 'REPLACE'>('REPLACE');
 const dropChoiceSubmitting = ref(false);
 const dropPlacementBtnClass = (mode: 'INSERT' | 'REPLACE') =>
-  dropChoicePlacement.value === mode ? 'border-amber-500/60 text-amber-400 bg-amber-500/10' : 'border-neutral-700 text-neutral-400 hover:text-neutral-200';
+  dropChoicePlacement.value === mode
+    ? 'border-amber-500/60 text-amber-400 bg-amber-500/10'
+    : 'border-neutral-700 text-neutral-400 hover:text-neutral-200';
 
 const cancelDropChoice = () => {
   dropChoiceVisible.value = false;

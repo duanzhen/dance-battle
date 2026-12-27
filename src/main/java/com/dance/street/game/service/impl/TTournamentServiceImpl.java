@@ -516,7 +516,7 @@ public class TTournamentServiceImpl implements ITTournamentService {
         currentMatchWidget.setName("当前场次");
         currentMatchWidget.setType("MATCH_DETAIL");
         currentMatchWidget.setLayoutConfig("{}");
-        currentMatchWidget.setDataConfig("{\"bgImage\":\"\",\"tournamentId\":\"" + tid + "\"}");
+        currentMatchWidget.setDataConfig("{\"bgImage\":\"\",\"showPlayerName\":true,\"tournamentId\":\"" + tid + "\"}");
         currentMatchWidget.setRenderConfig("{}");
         currentMatchWidget.setX(0L);
         currentMatchWidget.setY(0L);

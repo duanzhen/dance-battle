@@ -173,7 +173,7 @@
                   @update:bgImage="handleUpdateProp('bgImage', $event)"
                   @update:showVotePanel="handleUpdateProp('showVotePanel', $event)"
                   @update:avatarBgColor="handleUpdateProp('avatarBgColor', $event)"
-                  @update:avatarSize="handleUpdateProp('avatarSize', $event)"
+                  @update:avatarSize="handleUpdateAvatarSize($event)"
                   @update:avatarX="handleUpdateProp('avatarX', $event)"
                   @update:avatarY="handleUpdateProp('avatarY', $event)"
                   @update:playerGap="handleUpdateProp('playerGap', $event)"
@@ -622,6 +622,10 @@ watch(
 let propCommitChain = Promise.resolve();
 
 const handleUpdateProp = async (key, value) => {
+  return handleUpdateProps({ [key]: value });
+};
+
+const handleUpdateProps = async (patch) => {
   if (!widget.value || isLocked.value) return;
   const targetId = String(widget.value.id);
   propCommitChain = propCommitChain.then(async () => {
@@ -632,7 +636,7 @@ const handleUpdateProp = async (key, value) => {
     } catch (e) {
       dataConfig = {};
     }
-    Object.assign(dataConfig, { [key]: value });
+    Object.assign(dataConfig, patch);
     try {
       await store.updateWidget(targetId, { dataConfig });
       emit('widgetUpdated');
@@ -641,6 +645,14 @@ const handleUpdateProp = async (key, value) => {
     }
   });
   return propCommitChain;
+};
+
+/** 评分详情头像大小改用百分比；一次写入单位标记，兼容旧场景的 px 配置 */
+const handleUpdateAvatarSize = (value) => {
+  if (widget.value?.type === 'SCORE_DETAIL') {
+    return handleUpdateProps({ avatarSize: value, avatarSizeUnit: 'percent' });
+  }
+  return handleUpdateProps({ avatarSize: value });
 };
 
 // 图层列表:按 zIndex 降序(z 大在上层,显示在列表顶部)

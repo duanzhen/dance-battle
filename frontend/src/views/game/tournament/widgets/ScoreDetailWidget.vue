@@ -5,11 +5,11 @@
       <div v-if="!target" class="w-full h-full flex items-center justify-center">
         <span class="text-white/25 font-medium tracking-wider" :style="fz(14)">暂无推送</span>
       </div>
-      <div v-else class="w-full h-full relative flex flex-col overflow-hidden px-[2%] pt-[1%] pb-[1.5%]">
+      <div v-else class="w-full h-full relative flex flex-col overflow-hidden pt-[1%] pb-[1.5%]">
         <!-- 选手展示区:头像位置/大小可调;评分矩阵固定在底部,不再撑满整个控件 -->
         <div class="relative flex-1 min-h-0 w-full">
-          <div class="absolute flex flex-col items-center max-w-[92%] min-w-0" :style="playerAnchorStyle">
-            <div v-if="showAvatar" class="overflow-hidden flex-none shadow-[0_12px_40px_rgba(0,0,0,0.45)]" :style="avatarBoxStyle">
+          <div class="absolute flex w-full flex-col items-center" :style="playerAnchorStyle">
+            <div v-if="showAvatar" class="flex items-center justify-center overflow-hidden flex-none" :style="avatarBoxStyle">
               <img v-if="avatar && !avatarBroken" :src="avatar" class="w-full h-full object-contain" @error="onImgError" />
               <span v-else class="text-white/35 font-black select-none" :style="fz(42)">
                 {{ (competitorName || '?').slice(0, 1) }}
@@ -31,7 +31,7 @@
         </div>
 
         <!-- 评分矩阵:一行一个维度,一列一个评委;未打分时用格子占位 -->
-        <div class="relative z-20 w-full flex-none max-h-[58%] rounded-lg bg-black/60 border border-white/10 backdrop-blur px-2 py-1 overflow-auto">
+        <div class="relative z-20 w-[96%] self-center flex-none max-h-[58%] rounded-lg bg-black/60 border border-white/10 backdrop-blur px-2 py-1 overflow-auto">
           <table v-if="matrixRows.length" class="w-full border-collapse table-fixed">
             <colgroup>
               <col style="width: 22%" />
@@ -98,35 +98,35 @@
           :options="[
             { key: 'showAvatar', label: '显示头像' },
             { key: 'showPlayerName', label: '显示选手名' },
-            { key: 'roundAvatar', label: '圆形头像框' }
+            { key: 'roundAvatar', label: '圆形遮罩' }
           ]"
           @update:item="handleOptionUpdate"
         />
         <div class="mt-3">
           <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">头像大小</label>
-          <div class="flex items-center gap-3">
+          <div class="flex min-w-0 items-center gap-2.5">
             <input
               type="range"
-              min="80"
-              max="360"
-              step="10"
-              :value="avatarSizePxConfig"
-              class="flex-1 accent-amber-500"
+              min="10"
+              max="90"
+              step="1"
+              :value="avatarSizePercent"
+              class="min-w-0 flex-1 accent-amber-500"
               @change="$emit('update:avatarSize', Number(($event.target as HTMLInputElement).value))"
             />
-            <span class="text-xs text-neutral-400 font-mono w-14 text-right flex-none">{{ avatarSizePxConfig }}px</span>
+            <span class="text-xs text-neutral-400 font-mono w-14 text-right flex-none">{{ avatarSizePercent }}%</span>
           </div>
         </div>
         <div class="mt-3">
           <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">头像水平位置</label>
-          <div class="flex items-center gap-3">
+          <div class="flex min-w-0 items-center gap-2.5">
             <input
               type="range"
               min="0"
               max="100"
               step="1"
               :value="avatarXPercent"
-              class="flex-1 accent-amber-500"
+              class="min-w-0 flex-1 accent-amber-500"
               @change="$emit('update:avatarX', Number(($event.target as HTMLInputElement).value))"
             />
             <span class="text-xs text-neutral-400 font-mono w-14 text-right flex-none">{{ avatarXPercent }}%</span>
@@ -134,14 +134,14 @@
         </div>
         <div class="mt-3">
           <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">头像垂直位置</label>
-          <div class="flex items-center gap-3">
+          <div class="flex min-w-0 items-center gap-2.5">
             <input
               type="range"
               min="0"
               max="100"
               step="1"
               :value="avatarYPercent"
-              class="flex-1 accent-amber-500"
+              class="min-w-0 flex-1 accent-amber-500"
               @change="$emit('update:avatarY', Number(($event.target as HTMLInputElement).value))"
             />
             <span class="text-xs text-neutral-400 font-mono w-14 text-right flex-none">{{ avatarYPercent }}%</span>
@@ -168,11 +168,13 @@ const props = defineProps<{
   showPlayerName?: boolean;
   /** 是否展示头像,默认展示 */
   showAvatar?: boolean;
-  /** 是否圆形头像框,默认 true */
+  /** 是否使用圆形遮罩,默认开启 */
   roundAvatar?: boolean;
-  /** 头像基准大小(px,会随组件尺寸缩放),默认 180 */
+  /** 头像宽度占组件宽度的百分比,默认 22 */
   avatarSize?: number;
-  /** 头像水平位置(占选手展示区宽度的百分比),默认 50 */
+  /** 头像大小单位;旧场景没有该字段且保存的是 px,新配置写 percent */
+  avatarSizeUnit?: string;
+  /** 头像水平位置(占组件宽度的百分比,50 为水平居中),默认 50 */
   avatarX?: number;
   /** 头像垂直位置(占选手展示区高度的百分比),默认 34 */
   avatarY?: number;
@@ -199,7 +201,12 @@ const clampNumber = (value: unknown, fallback: number, min: number, max: number)
   const n = Number(value);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
-const avatarSizePxConfig = computed(() => clampNumber(props.avatarSize, 180, 80, 360));
+/** 兼容旧场景保存的 px 值:按默认 800px 组件宽度换算成百分比 */
+const avatarSizePercent = computed(() => {
+  const raw = clampNumber(props.avatarSize, 22, 1, 100000);
+  const percent = props.avatarSizeUnit === 'percent' ? raw : raw > 60 ? raw / 8 : raw;
+  return Math.round(Math.min(90, Math.max(10, percent)));
+});
 const avatarXPercent = computed(() => clampNumber(props.avatarX, 50, 0, 100));
 const avatarYPercent = computed(() => clampNumber(props.avatarY, 34, 0, 100));
 
@@ -235,17 +242,17 @@ const onImgError = () => {
 
 const viewRef = ref<HTMLElement | null>(null);
 const scale = ref(1);
+/** 组件布局宽度(px):头像百分比始终相对组件宽度计算 */
+const viewWidth = ref(800);
 const fz = (base: number) => ({
   fontSize: `${Math.round(base * scale.value)}px`,
   lineHeight: `${Math.round(base * scale.value * 1.25)}px`
 });
 
 const avatarBoxStyle = computed(() => ({
-  width: `${Math.round(avatarSizePxConfig.value * scale.value)}px`,
-  height: `${Math.round(avatarSizePxConfig.value * scale.value)}px`,
-  borderRadius: roundAvatarEnabled.value ? '50%' : '12px',
-  background: 'rgba(255,255,255,0.06)',
-  border: '1px solid rgba(255,255,255,0.12)'
+  width: `${Math.round((viewWidth.value * avatarSizePercent.value) / 100)}px`,
+  height: `${Math.round((viewWidth.value * avatarSizePercent.value) / 100)}px`,
+  borderRadius: roundAvatarEnabled.value ? '50%' : '0'
 }));
 const playerAnchorStyle = computed(() => ({
   left: `${avatarXPercent.value}%`,
@@ -396,6 +403,7 @@ const handleTournamentEvent = () => {
 const applyScale = () => {
   const el = viewRef.value;
   if (!el) return;
+  viewWidth.value = el.clientWidth || 800;
   const s = Math.min(el.clientWidth / 800, el.clientHeight / 400);
   scale.value = Math.max(0.55, Math.min(2.4, s || 1));
 };

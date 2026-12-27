@@ -30,6 +30,7 @@
           border: editable ? '1px dashed rgba(255,0,0,0.3)' : 'none'
         }"
         @mousedown.stop="(e) => handleElementMouseDown(e, widgets)"
+        @dragstart.prevent
       >
         <component
           :is="componentMap[widgets.type]"
@@ -356,6 +357,12 @@ const handleStageClick = (e: MouseEvent) => {
 // 1. 拖拽移动 (Move)
 const handleElementMouseDown = (e: MouseEvent, element: SceneElement) => {
   if (!editable.value || element.locked) return;
+
+  // 图片默认是浏览器原生可拖拽元素;阻止原生 drag,否则会吞掉后续 mousemove/mouseup,
+  // 表现为拖动图片本身而不是移动整个 widget。
+  if (e.target instanceof HTMLImageElement) {
+    e.preventDefault();
+  }
 
   console.log('[SceneRenderer] handleElementMouseDown - element.id:', element.id, 'type:', typeof element.id);
   console.log('[SceneRenderer] handleElementMouseDown - element.id === store.selectedWidgetId:', element.id === store.selectedWidgetId);

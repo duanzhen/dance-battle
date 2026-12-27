@@ -113,25 +113,15 @@
     <div v-else class="space-y-4 px-2 py-4">
       <section>
         <span class="section-title">海选名单属性</span>
-        <StageSelector
-          label="绑定海选赛段"
-          :model-value="(stageId as any) ?? null"
-          only-mode="AUDITION"
-          @update:model-value="$emit('update:stageId', $event)"
-        />
+        <StageSelector label="绑定海选赛段" :model-value="(stageId as any) ?? null" only-mode="AUDITION" @update:model-value="handleStageChange" />
       </section>
 
-      <section>
-        <label class="text-xs text-neutral-500 mb-2 block">展示场次(二海场景选择加赛场)</label>
-        <el-select
-          :model-value="matchId ?? null"
-          class="w-full"
-          placeholder="请选择场次"
-          clearable
-          @change="(v: string | null) => $emit('update:matchId', v || null)"
-        >
-          <el-option v-for="m in matches" :key="m.id" :label="m.name || '场次 ' + m.id" :value="String(m.id)" />
+      <section v-if="stageId">
+        <label class="text-xs text-neutral-500 mb-2 block">展示场次</label>
+        <el-select :model-value="matchId == null ? null : String(matchId)" class="w-full" placeholder="请选择场次" @change="handleMatchChange">
+          <el-option v-for="m in orderedMatches" :key="m.id" :label="matchOptionLabel(m)" :value="String(m.id)" />
         </el-select>
+        <p class="text-[10px] text-neutral-600 mt-2 leading-relaxed">列出当前海选赛段的全部场次，名称后的 ZONE 即该场次对应的分区。</p>
       </section>
 
       <section>
@@ -181,6 +171,7 @@ import { subscribeTournamentEvents, unsubscribeTournamentEvents } from '@/utils/
 
 const props = defineProps<{
   stageId?: string | number | null;
+  /** 手动选择的展示场次ID */
   matchId?: string | number | null;
   mode?: 'view' | 'edit';
   showCurrent?: boolean;
@@ -205,6 +196,34 @@ const error = ref('');
 const matches = ref<any[]>([]);
 const participants = ref<{ competitorId: string | number; number?: string; name?: string; avatar?: string; slot: number }[]>([]);
 const currentCompetitorId = ref<string | number | null>(null);
+
+const orderedMatches = computed(() =>
+  matches.value
+    .slice()
+    .sort(
+      (a: any, b: any) =>
+        (Number(a.displayRow) || 0) - (Number(b.displayRow) || 0) ||
+        (Number(a.displayCol) || 0) - (Number(b.displayCol) || 0) ||
+        String(a.id).localeCompare(String(b.id))
+    )
+);
+
+const matchOptionLabel = (match: any) => {
+  const name = match?.name || `场次 ${match?.id ?? ''}`;
+  const zone = match?.displayZone || '无分区';
+  return `${name} · ${zone}`;
+};
+
+const handleStageChange = (value: string | number | null) => {
+  emit('update:stageId', value);
+  emit('update:matchId', null);
+};
+
+const handleMatchChange = (value: string | number | null) => {
+  emit('update:matchId', value ?? null);
+};
+
+let loadSeq = 0;
 
 // 查看模式容器 + 尺寸缩放(与擂台 widget 一致)
 const viewRef = ref<HTMLElement | null>(null);
@@ -260,6 +279,7 @@ const centerCurrent = async () => {
 };
 
 const loadData = async () => {
+  const seq = ++loadSeq;
   if (!props.stageId) {
     matches.value = [];
     participants.value = [];
@@ -272,13 +292,15 @@ const loadData = async () => {
   }
   error.value = '';
   try {
-    // 场次列表(二海场景可选择加赛场)
-    const mr: any = await listMatch({ stageId: props.stageId, pageNum: 1, pageSize: 100 } as any);
+    // 全部场次交给配置端手动选择。
+    const mr: any = await listMatch({ stageId: props.stageId, pageNum: 1, pageSize: 999 } as any);
+    if (seq !== loadSeq) return;
     matches.value = mr?.data?.data || mr?.data || [];
-    const mid = props.matchId != null ? String(props.matchId) : String(matches.value[0]?.id ?? '');
+    const mid = props.matchId == null ? '' : String(props.matchId);
     if (!mid) {
       participants.value = [];
       currentCompetitorId.value = null;
+      error.value = '请在组件属性中选择展示场次';
       loadedOnce.value = true;
       return;
     }
@@ -288,6 +310,7 @@ const loadData = async () => {
       listCompetitor({ stageId: props.stageId, pageNum: 1, pageSize: 1000 } as any),
       tournamentId.value != null ? listPlayer({ tournamentId: tournamentId.value, pageNum: 1, pageSize: 1000 } as any) : Promise.resolve(null)
     ]);
+    if (seq !== loadSeq) return;
     const parts = pr?.data?.data || pr?.data || [];
     const comps = cr?.data?.data || cr?.data || [];
     const players = plr?.data?.data || plr?.data || [];
@@ -317,17 +340,20 @@ const loadData = async () => {
     // 当前标记
     try {
       const ccr: any = await getMatchCurrentCompetitor(mid);
+      if (seq !== loadSeq) return;
       currentCompetitorId.value = ccr?.data ?? null;
     } catch {
+      if (seq !== loadSeq) return;
       currentCompetitorId.value = null;
     }
     loadedOnce.value = true;
     centerCurrent();
   } catch (e: any) {
+    if (seq !== loadSeq) return;
     console.error('AuditionWidget 加载失败', e);
     error.value = e?.response?.data?.msg || '加载失败';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 };
 

@@ -28,7 +28,7 @@
               <img v-if="leftAvatar" :src="leftAvatar" class="w-full h-full object-contain" @error="onImgError" />
             </div>
             <span
-              v-if="showPlayerName"
+              v-if="showPlayerNameEnabled"
               class="absolute left-1/2 -translate-x-1/2 bottom-[22%] z-20 font-bold text-[clamp(36px,6vw,90px)] drop-shadow text-center truncate max-w-full px-3 py-1 rounded-xl"
               :class="leftLead ? 'text-amber-300' : 'text-white'"
               :style="nameBgStyle('LEFT')"
@@ -62,7 +62,7 @@
               <img v-if="rightAvatar" :src="rightAvatar" class="w-full h-full object-contain" @error="onImgError" />
             </div>
             <span
-              v-if="showPlayerName"
+              v-if="showPlayerNameEnabled"
               class="absolute left-1/2 -translate-x-1/2 bottom-[22%] z-20 font-bold text-[clamp(36px,6vw,90px)] drop-shadow text-center truncate max-w-full px-3 py-1 rounded-xl"
               :class="rightLead ? 'text-amber-300' : 'text-white'"
               :style="nameBgStyle('RIGHT')"
@@ -209,6 +209,7 @@
             label="绑定赛段(不选=跟随当前进行中)"
             :model-value="(stageId as any) ?? null"
             only-mode="KNOCKOUT"
+            clearable
             @update:model-value="$emit('update:stageId', $event)"
           />
           <p class="text-[10px] text-neutral-600 mt-1">
@@ -228,7 +229,7 @@
         <div class="mt-3">
           <CheckboxGroup
             label="显示选项"
-            :model-value="{ showPlayerName, showVotePanel, roundAvatar: roundAvatarEnabled }"
+            :model-value="{ showPlayerName: showPlayerNameEnabled, showVotePanel, roundAvatar: roundAvatarEnabled }"
             :options="[
               { key: 'showPlayerName', label: '显示选手名' },
               { key: 'showVotePanel', label: '显示裁判判罚' },
@@ -516,6 +517,8 @@ const nameBgOpacityPct = computed(() => {
   const v = Number(props.nameBgOpacity);
   return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 50;
 });
+/** 是否显示选手姓名:未配置(含旧控件/模板控件)时默认显示,显式关闭才隐藏 */
+const showPlayerNameEnabled = computed(() => props.showPlayerName !== false);
 /** LEFT/RIGHT 对应的红蓝姓名底色:宽度与透明度均可配置 */
 const nameBgStyle = (side: 'LEFT' | 'RIGHT') => {
   const red = side === 'LEFT' ? isLeftRed.value : !isLeftRed.value;

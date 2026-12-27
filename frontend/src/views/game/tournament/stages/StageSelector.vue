@@ -5,6 +5,7 @@
       :model-value="modelValue ?? null"
       class="w-full"
       placeholder="请选择赛段"
+      :clearable="clearable"
       :disabled="loading || stages.length === 0"
       @change="onChange"
     >
@@ -36,6 +37,8 @@ const props = defineProps<{
   tournamentId?: string | number;
   /** 仅列出指定赛制(stageMode),如 KNOCKOUT */
   onlyMode?: string;
+  /** 是否允许清除已选赛段(清除后回传 null) */
+  clearable?: boolean;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [v: string | number | null] }>();
 
@@ -62,7 +65,7 @@ const load = async () => {
 
 const onChange = (v: string | number | null) => {
   // 保留原始字符串:后端 Long/雪花ID 序列化为 string,Number 化会精度丢失导致回显与查询双双失败
-  emit('update:modelValue', v ?? null);
+  emit('update:modelValue', v === '' || v == null ? null : v);
 };
 
 const modeMap: Record<string, string> = {

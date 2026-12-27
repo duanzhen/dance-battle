@@ -1135,7 +1135,8 @@ export const useDirectorStore = defineStore('director', () => {
         showAvatar: true,
         showPlayerName: true,
         roundAvatar: true,
-        avatarSize: 180,
+        avatarSize: 22,
+        avatarSizeUnit: 'percent',
         avatarX: 50,
         avatarY: 34
       };

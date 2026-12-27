@@ -140,11 +140,26 @@ export interface RosterMoveBody {
   placement?: 'INSERT' | 'REPLACE';
 }
 
+/** 批量调整名单座位:holding=true 表示回到待落位区,否则按 seedRank / 数组顺序落座 */
+export interface RosterOrderItem {
+  sourceCompetitorId?: string | number | null;
+  overrideId?: string | number | null;
+  seedRank?: number | null;
+  holding?: boolean;
+}
+
+export interface RosterOrderBody {
+  items: RosterOrderItem[];
+}
+
 export interface RosterPreviewItem {
   refType: 'SOURCE' | 'GUEST';
   overrideId?: string | number | null;
   sourceCompetitorId?: string | number | null;
   sourceStageId?: string | number | null;
+  sourceGroupId?: string | number | null;
+  sourceSlot?: number | null;
+  groupLabel?: string;
   entryTag?: string;
   playerId?: string | number | null;
   name?: string;

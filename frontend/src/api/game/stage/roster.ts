@@ -9,6 +9,7 @@ import {
   RosterOverride,
   RosterOverrideBody,
   RosterMoveBody,
+  RosterOrderBody,
   RosterRemoveBody,
   RosterPreview
 } from './rosterTypes';
@@ -81,6 +82,14 @@ export const rebuildStageRoster = (stageId: string | number): AxiosPromise<boole
 };
 
 /** 保存手工名单顺序(中间态两列拖动结果) */
+export const reorderStageRoster = (stageId: string | number, data: RosterOrderBody): AxiosPromise<void> => {
+  return request({
+    url: `/game/stage/${stageId}/roster/order`,
+    method: 'put',
+    data
+  });
+};
+
 /**
  * 移动名单行:把某行移到目标座位(不传座位 = 移到待落位区)。
  * 座位计算、占位者换位、空位补全都在后端做,接口直接返回移动后的最新名单。

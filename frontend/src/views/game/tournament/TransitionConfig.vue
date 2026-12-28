@@ -188,7 +188,7 @@
                     <span class="w-6 h-6 rounded flex items-center justify-center text-[10px] font-bold bg-neutral-800 text-neutral-400 flex-none">
                       {{ slotSeedAt(p, side) }}
                     </span>
-                    <span class="flex-1 min-w-0 text-sm text-neutral-200 truncate">{{ p[side].name || '未命名' }}</span>
+                    <span class="flex-1 min-w-0 text-sm text-neutral-200 break-words">{{ p[side].name || '未命名' }}</span>
                     <span
                       v-if="p[side].sourcePending"
                       class="text-[9px] px-1 py-0.5 rounded bg-neutral-800 text-neutral-500 flex-none"
@@ -262,7 +262,7 @@
             >
               <span class="text-neutral-600 font-mono w-5 flex-none">{{ it.seedRank }}</span>
               <span v-if="it.number" class="text-[10px] font-mono text-neutral-500 flex-none">#{{ it.number }}</span>
-              <span class="flex-1 min-w-0 truncate text-neutral-300">{{ it.name || '未命名' }}</span>
+              <span class="flex-1 min-w-0 break-words text-neutral-300">{{ it.name || '未命名' }}</span>
               <span v-if="it.sourcePending" class="px-1 py-0.5 rounded bg-neutral-800 text-[9px] text-neutral-500 flex-none" :title="pendingTitle(it)"
                 >未结算</span
               >
@@ -315,7 +315,7 @@
                 :class="idx === 0 ? 'bg-amber-500 text-neutral-900' : 'bg-neutral-800 text-neutral-400'"
                 >{{ idx + 1 }}</span
               >
-              <span class="flex-1 min-w-0 text-sm text-neutral-200 truncate">{{ c.name || '未命名' }}</span>
+              <span class="flex-1 min-w-0 text-sm text-neutral-200 break-words">{{ c.name || '未命名' }}</span>
               <span v-if="c.number" class="text-[10px] font-mono text-neutral-500 flex-none">#{{ c.number }}</span>
               <span v-if="c.sourcePending" class="px-1 py-0.5 rounded bg-neutral-800 text-[9px] text-neutral-500 flex-none" :title="pendingTitle(c)"
                 >未结算</span
@@ -357,7 +357,7 @@
               :key="itemKeyOf(c)"
               class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black border border-neutral-800"
             >
-              <span class="flex-1 min-w-0 text-sm text-neutral-200 truncate">{{ c.name || '未命名' }}</span>
+              <span class="flex-1 min-w-0 text-sm text-neutral-200 break-words">{{ c.name || '未命名' }}</span>
               <span v-if="entryTagLabel(c.entryTag)" class="text-[10px] text-neutral-600 flex-none">{{ entryTagLabel(c.entryTag) }}</span>
               <button
                 v-if="rowAdjustable(c)"
@@ -375,7 +375,7 @@
           <div v-else-if="targetMode === 'RANK'" class="rounded-lg bg-black border border-neutral-800 p-2 space-y-0.5">
             <div v-for="(c, ci) in rosterRows" :key="itemKeyOf(c) + '-' + ci" class="flex items-center gap-2 text-xs text-neutral-300">
               <span class="w-5 text-right text-neutral-600 font-mono flex-none">{{ ci + 1 }}</span>
-              <span class="flex-1 min-w-0 truncate">{{ c.name }}</span>
+              <span class="flex-1 min-w-0 break-words">{{ c.name }}</span>
               <span v-if="entryTagLabel(c.entryTag)" class="text-neutral-500 flex-none">·{{ entryTagLabel(c.entryTag) }}</span>
             </div>
             <div v-if="rosterRows.length === 0" class="text-[10px] text-neutral-600 text-center py-2">还没有人进来;点右上角「＋ 加人」添加</div>
@@ -742,7 +742,7 @@
               class="accent-amber-500 w-4 h-4"
               @change="toggleAdvance(c.id)"
             />
-            <span class="flex-1 min-w-0 text-sm text-neutral-200 truncate">{{ c.name }}</span>
+            <span class="flex-1 min-w-0 text-sm text-neutral-200 break-words">{{ c.name }}</span>
             <span v-if="c.number" class="text-[10px] text-neutral-600 flex-none">#{{ c.number }}</span>
             <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 flex-none">待定</span>
           </div>
@@ -1479,7 +1479,9 @@ const loadAddPlayers = async () => {
     addPlayers.value = [];
     return;
   }
-  const usedPlayerIds = new Set(listItems.value.filter((i) => i.playerId != null).map((i) => String(i.playerId)));
+  const usedPlayerIds = new Set(listItems.value.flatMap((i) =>
+    i.playerId != null ? [String(i.playerId)] : (i.members || []).map((p: any) => String(p.playerId))
+  ));
   const usedCompetitorIds = new Set(listItems.value.filter((i) => i.sourceCompetitorId != null).map((i) => String(i.sourceCompetitorId)));
   try {
     const resp: any = await listPlayer({ tournamentId: target.tournamentId, pageNum: 1, pageSize: 1000 } as any);

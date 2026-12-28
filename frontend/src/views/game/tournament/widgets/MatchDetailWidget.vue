@@ -24,11 +24,17 @@
             :style="playerClass('LEFT')"
           >
             <!-- 照片区域固定正方形:背景色铺满,人像 object-contain 居中内嵌;50% 圆角裁成圆形 -->
-            <div class="aspect-square max-w-full flex items-center justify-center overflow-hidden" :style="avatarBoxStyle">
+            <div v-if="leftMembers.length > 1" class="team-grid" :style="{ height: avatarBoxStyle.height, gridTemplateColumns: 'repeat(' + Math.min(3, leftMembers.length) + ', minmax(0, 1fr))' }">
+              <div v-for="p in leftMembers" :key="p.playerId" class="team-person">
+                <img v-if="p.avatar" :src="p.avatar" :style="{ ...avatarBoxStyle, height: '100%' }" class="min-h-0 max-w-full object-contain" @error="onImgError" />
+                <strong v-if="showPlayerNameEnabled" :style="nameBgStyle('LEFT')" :class="leftLead ? 'text-amber-300' : 'text-white'">{{ p.name }}</strong>
+              </div>
+            </div>
+            <div v-else class="aspect-square max-w-full flex items-center justify-center overflow-hidden" :style="avatarBoxStyle">
               <img v-if="leftAvatar" :src="leftAvatar" class="w-full h-full object-contain" @error="onImgError" />
             </div>
             <span
-              v-if="showPlayerNameEnabled"
+              v-if="showPlayerNameEnabled && leftMembers.length <= 1"
               class="absolute left-1/2 -translate-x-1/2 bottom-[22%] z-20 font-bold text-[clamp(36px,6vw,90px)] drop-shadow text-center truncate max-w-full px-3 py-1 rounded-xl"
               :class="leftLead ? 'text-amber-300' : 'text-white'"
               :style="nameBgStyle('LEFT')"
@@ -58,11 +64,17 @@
             :style="playerClass('RIGHT')"
           >
             <!-- 照片区域固定正方形:背景色铺满,人像 object-contain 居中内嵌;50% 圆角裁成圆形 -->
-            <div class="aspect-square max-w-full flex items-center justify-center overflow-hidden" :style="avatarBoxStyle">
+            <div v-if="rightMembers.length > 1" class="team-grid" :style="{ height: avatarBoxStyle.height, gridTemplateColumns: 'repeat(' + Math.min(3, rightMembers.length) + ', minmax(0, 1fr))' }">
+              <div v-for="p in rightMembers" :key="p.playerId" class="team-person">
+                <img v-if="p.avatar" :src="p.avatar" :style="{ ...avatarBoxStyle, height: '100%' }" class="min-h-0 max-w-full object-contain" @error="onImgError" />
+                <strong v-if="showPlayerNameEnabled" :style="nameBgStyle('RIGHT')" :class="rightLead ? 'text-amber-300' : 'text-white'">{{ p.name }}</strong>
+              </div>
+            </div>
+            <div v-else class="aspect-square max-w-full flex items-center justify-center overflow-hidden" :style="avatarBoxStyle">
               <img v-if="rightAvatar" :src="rightAvatar" class="w-full h-full object-contain" @error="onImgError" />
             </div>
             <span
-              v-if="showPlayerNameEnabled"
+              v-if="showPlayerNameEnabled && rightMembers.length <= 1"
               class="absolute left-1/2 -translate-x-1/2 bottom-[22%] z-20 font-bold text-[clamp(36px,6vw,90px)] drop-shadow text-center truncate max-w-full px-3 py-1 rounded-xl"
               :class="rightLead ? 'text-amber-300' : 'text-white'"
               :style="nameBgStyle('RIGHT')"
@@ -327,6 +339,7 @@
 </template>
 
 <script setup lang="ts">
+import { teamName } from '../../team';
 import { ref, reactive, watch, onMounted, onUnmounted, computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { Ban } from 'lucide-vue-next';
@@ -334,7 +347,7 @@ import AssetUpload from './common/AssetUpload.vue';
 import CheckboxGroup from './common/CheckboxGroup.vue';
 import ColorInput from './common/ColorInput.vue';
 import StageSelector from '../stages/StageSelector.vue';
-import { getStageFlow, getMatch, listCompetitor, getTournament } from '@/api/game/screen';
+import { getStageFlow, getMatch, getTournament } from '@/api/game/screen';
 import {
   parseTournamentColorConfig,
   isMatchMirrored,
@@ -391,7 +404,6 @@ const matchDetail = ref<any | null>(null);
 const stageName = ref('');
 const roundSeq = ref<number | null>(null);
 const participants = ref<any[]>([]);
-const compMap = ref<Record<string, any>>({});
 let lastStageId: string | null = null;
 let lastMatchId: string | null = null;
 
@@ -477,6 +489,8 @@ const mirrorMatchDetail = (d: any) => {
   const flipVotes = (votes: any[]) => (votes || []).map((v) => ({ ...v, vote: flipSide(v.vote) }));
   return {
     ...d,
+    leftMembers: d.rightMembers,
+    rightMembers: d.leftMembers,
     leftWin: d.rightWin,
     rightWin: d.leftWin,
     // BO 局分按屏幕左右跟随翻转
@@ -604,15 +618,6 @@ const loadData = async () => {
       roundSeq.value = 1;
     }
 
-    // 头像:参赛方关联选手的 avatar
-    try {
-      const cr: any = await listCompetitor({ tournamentId: tournamentId.value, pageNum: 1, pageSize: 999 } as any);
-      (cr?.data?.data || cr?.data || []).forEach((c: any) => {
-        compMap.value[c.id] = c;
-      });
-    } catch (e) {
-      console.warn('加载参赛方信息失败', e);
-    }
   } catch (e) {
     console.error('MatchDetailWidget 加载失败', e);
   }
@@ -676,9 +681,11 @@ const slotOf = (slot: number) => participants.value.find((p: any) => Number(p.di
 const leftP = computed(() => slotOf(0) ?? (hasSlotInfo.value ? null : (participants.value[0] ?? null)));
 const rightP = computed(() => slotOf(1) ?? (hasSlotInfo.value ? null : (participants.value[1] ?? null)));
 
-const leftName = computed(() => leftP.value?.competitorName || 'TBD');
-const rightName = computed(() => rightP.value?.competitorName || 'TBD');
-const avatarOf = (p: any) => p?.avatar || compMap.value[p?.competitorId]?.playerList?.[0]?.avatar || '';
+const leftMembers = computed(() => leftP.value?.members || matchDetail.value?.leftMembers || []);
+const leftName = computed(() => teamName(leftMembers.value, leftP.value?.competitorName || 'TBD'));
+const rightMembers = computed(() => rightP.value?.members || matchDetail.value?.rightMembers || []);
+const rightName = computed(() => teamName(rightMembers.value, rightP.value?.competitorName || 'TBD'));
+const avatarOf = (p: any) => p?.avatar || '';
 const onImgError = (e: Event) => {
   (e.target as HTMLImageElement).style.display = 'none';
 };
@@ -848,7 +855,7 @@ const roundWins = computed(() => {
 const finalVerdict = computed(() => {
   const d = matchDetail.value;
   if (!d) return '';
-  if (d.winnerName) return `${d.winnerName} 胜`;
+
   if (d.leftWin === true && leftName.value) return `${leftName.value} 胜`;
   if (d.rightWin === true && rightName.value) return `${rightName.value} 胜`;
   return '';
@@ -870,6 +877,27 @@ const outcomeText = (o: string) =>
 </script>
 
 <style scoped>
+.team-grid {
+  display: grid;
+  width: 96%;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 2%;
+}
+.team-person {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: 0;
+}
+.team-person strong {
+  font-size: clamp(14px, 2.4vw, 52px);
+  padding: 0.08em 0.3em;
+  border-radius: 0.25em;
+  text-align: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 /* 场次出现/消失:淡入淡出,避免透明度瞬间跳变 */
 .fade-enter-active,
 .fade-leave-active {

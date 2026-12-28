@@ -36,7 +36,7 @@
               <tbody>
                 <tr v-for="p in col.ranked" :key="p.competitorId" class="border-b border-white/5">
                   <td class="py-1.5 px-2 text-left text-white/45 font-mono">No.{{ number(p) }}</td>
-                  <td class="py-1.5 px-2 text-white truncate max-w-[160px]">{{ name(p) }}</td>
+                  <td class="py-1.5 px-2 text-white break-words max-w-[160px]">{{ name(p) }}</td>
                   <td
                     v-if="stageShowScore && scoreDisplay === 'DETAIL' && tableDims.length"
                     v-for="d in tableDims"
@@ -107,6 +107,7 @@
 </template>
 
 <script setup lang="ts">
+import { teamName } from '../../team';
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { Ban } from 'lucide-vue-next';
@@ -317,7 +318,7 @@ const loadData = async () => {
 
 const name = (p: any) => {
   const c = compMap.value[p?.competitorId];
-  return c?.name || p?.competitorName || `#${p?.competitorId}`;
+  return teamName(c?.playerList, c?.name || p?.competitorName || `#${p?.competitorId}`);
 };
 const number = (p: any) => {
   const c = compMap.value[p?.competitorId];

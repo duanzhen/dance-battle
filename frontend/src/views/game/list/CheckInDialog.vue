@@ -216,7 +216,8 @@
             </div>
             <div class="flex-1 min-w-0">
               <div v-if="slot.competitor" class="text-sm text-white truncate">
-                {{ slot.competitor.name }}
+                {{ slotLabel(slot.competitor) }}
+                <span v-if="maxMembers > 1" class="text-amber-400">{{ slot.competitor.playerList?.length || 0 }}/{{ maxMembers }}</span>
               </div>
               <div v-else class="text-sm text-neutral-500">空闲</div>
             </div>
@@ -231,7 +232,7 @@
             <span class="text-neutral-400">已选择：</span>
             <span class="text-white font-bold">号码 {{ selectedSlot.number }}</span>
             <span v-if="selectedCircleDisplayLabel" class="text-amber-500 ml-2">· {{ selectedCircleDisplayLabel }}</span>
-            <span v-if="selectedSlot.competitor" class="text-green-500 ml-2"> ({{ selectedSlot.competitor.name }}) </span>
+            <span v-if="selectedSlot.competitor" class="text-green-500 ml-2"> {{ editing ? '队员' : '加入队伍' }} · {{ slotLabel(selectedSlot.competitor) }} </span>
             <span v-else class="text-neutral-500 ml-2"> (空白号码 - 新增参赛) </span>
           </template>
           <span v-else class="text-neutral-500">尚未选择参赛号码</span>
@@ -283,7 +284,7 @@
                 d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
               ></path>
             </svg>
-            {{ submitting ? '提交中...' : editing ? '保存修改' : '确认签到' }}
+            {{ submitting ? '提交中...' : editing ? '保存修改' : selectedSlot?.competitor ? '加入队伍' : '确认签到' }}
           </button>
         </div>
       </div>
@@ -358,6 +359,8 @@ const currentCircleMatchId = ref<string | number | null>(null);
 // 参赛方 -> 所在圈场次ID(编辑回显用)
 const competitorMatchMap = ref<Record<string, string | number>>({});
 const circleConfigCount = ref(1);
+const maxMembers = ref(1);
+const slotLabel = (c: CompetitorVO) => c.playerList?.map(p => p.name).join(' · ') || c.name;
 const stageMode = ref('');
 const stageStatus = ref('');
 const deferCircle = ref(false);
@@ -378,6 +381,7 @@ const loadCircleInfo = async () => {
   try {
     const stageRes = await getStage(props.stageId);
     const stage = stageRes.data || (stageRes as any).data;
+    maxMembers.value = Number(stage?.members || 1);
     const mode = stage?.stageMode;
     if (!mode || (mode !== 'AUDITION' && mode !== 'RANK')) {
       return;
@@ -640,6 +644,10 @@ const handleSelectSlot = (slot: { number: number; competitor: CompetitorVO | nul
     return;
   }
   if (!editing.value && slot.competitor) {
+    if ((slot.competitor.playerList?.length || 0) >= maxMembers.value) {
+      ElMessage.warning('该号码已满，请选择其他号码');
+      return;
+    }
     // 点击占用号码表示 JOIN 已有参赛单位，沿用该单位现有圈位。
     deferCircle.value = false;
     selectedMatchId.value = null;

@@ -89,6 +89,7 @@ public class TCompetitorServiceImpl implements ITCompetitorService {
             // 查询参赛成员关联
             LambdaQueryWrapper<TCompetitorMember> memberLqw = Wrappers.lambdaQuery();
             memberLqw.in(TCompetitorMember::getCompetitorId, competitorIds);
+            memberLqw.orderByAsc(TCompetitorMember::getId);
             List<TCompetitorMemberVo> members = competitorMemberMapper.selectVoList(memberLqw);
 
             if (!members.isEmpty()) {
@@ -102,18 +103,11 @@ public class TCompetitorServiceImpl implements ITCompetitorService {
                 playerLqw.in(TPlayer::getId, playerIds);
                 List<TPlayerVo> players = playerMapper.selectVoList(playerLqw);
 
-                // 按 competitorId 分组玩家
+                Map<Long, TPlayerVo> byId = players.stream().collect(Collectors.toMap(TPlayerVo::getId, p -> p));
                 Map<Long, List<TPlayerVo>> competitorPlayersMap = members.stream()
-                    .collect(Collectors.groupingBy(
-                        TCompetitorMemberVo::getCompetitorId,
-                        Collectors.mapping(
-                            member -> players.stream()
-                                .filter(p -> p.getId().equals(member.getPlayerId()))
-                                .findFirst()
-                                .orElse(null),
-                            Collectors.toList()
-                        )
-                    ));
+                    .filter(m -> byId.containsKey(m.getPlayerId()))
+                    .collect(Collectors.groupingBy(TCompetitorMemberVo::getCompetitorId,
+                        Collectors.mapping(m -> byId.get(m.getPlayerId()), Collectors.toList())));
 
                 // 填充 playerList
                 result.getRecords().forEach(competitor -> {

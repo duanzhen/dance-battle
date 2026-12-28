@@ -10,14 +10,14 @@
         <div class="relative flex-1 min-h-0 w-full">
           <div class="absolute flex w-full flex-col items-center" :style="playerAnchorStyle">
             <div v-if="showAvatar" class="flex items-center justify-center overflow-hidden flex-none" :style="avatarBoxStyle">
-              <img v-if="avatar && !avatarBroken" :src="avatar" class="w-full h-full object-contain" @error="onImgError" />
-              <span v-else class="text-white/35 font-black select-none" :style="fz(42)">
+              <img v-for="(url, i) in avatars" :key="url + i" :src="url" class="min-w-0 flex-1 h-full object-cover" @error="onImgError" />
+              <span v-if="!avatars.length" class="text-white/35 font-black select-none" :style="fz(42)">
                 {{ (competitorName || '?').slice(0, 1) }}
               </span>
             </div>
             <div class="flex items-baseline justify-center gap-3 min-w-0 max-w-full mt-[1%]">
               <span v-if="competitorNumber" class="font-mono text-amber-400/90 flex-none" :style="fz(16)"> #{{ competitorNumber }} </span>
-              <span v-if="showPlayerName" class="font-bold text-white drop-shadow truncate min-w-0" :style="fz(28)" :title="competitorName">
+              <span v-if="showPlayerName" class="font-bold text-white drop-shadow break-words text-center min-w-0" :style="fz(28)" :title="competitorName">
                 {{ competitorName || '待定' }}
               </span>
             </div>
@@ -153,10 +153,11 @@
 </template>
 
 <script setup lang="ts">
+import { teamName } from '../../team';
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
 import CheckboxGroup from './common/CheckboxGroup.vue';
-import { getWidgetScoreDetail, getMatch, listCompetitor, listPlayer } from '@/api/game/screen';
+import { getWidgetScoreDetail, getMatch, listCompetitor } from '@/api/game/screen';
 import { subscribeTournamentEvents, unsubscribeTournamentEvents } from '@/utils/tournamentEventSse';
 
 const props = defineProps<{
@@ -224,10 +225,10 @@ const target = ref<Target | null>(null);
 const competitorName = ref('');
 const competitorNumber = ref('');
 const totalScore = ref<number | null>(null);
-const avatar = ref('');
+const avatars = ref<string[]>([]);
 const referees = ref<RefCol[]>([]);
 const matrixRows = ref<MatrixRow[]>([]);
-const avatarBroken = ref(false);
+
 const displayReferees = computed<RefCol[]>(() => (referees.value.length ? referees.value : [{ key: '__pending_referee__', name: '待分配评委' }]));
 
 const fmtScore = (v: any): string => {
@@ -236,8 +237,8 @@ const fmtScore = (v: any): string => {
   return Number.isNaN(n) ? '—' : n.toFixed(2);
 };
 
-const onImgError = () => {
-  avatarBroken.value = true;
+const onImgError = (event: Event) => {
+  (event.target as HTMLImageElement).style.display = 'none';
 };
 
 const viewRef = ref<HTMLElement | null>(null);
@@ -260,16 +261,14 @@ const playerAnchorStyle = computed(() => ({
   transform: 'translate(-50%, -50%)'
 }));
 
-watch(avatar, () => {
-  avatarBroken.value = false;
-});
+
 
 const resetView = () => {
   target.value = null;
   competitorName.value = '';
   competitorNumber.value = '';
   totalScore.value = null;
-  avatar.value = '';
+  avatars.value = [];
   referees.value = [];
   matrixRows.value = [];
 };
@@ -367,10 +366,9 @@ const load = async () => {
     target.value = { matchId, competitorId };
 
     const tid = tournamentId.value;
-    const [mr, cr, plr] = await Promise.all([
+    const [mr, cr] = await Promise.all([
       getMatch(matchId),
-      tid != null ? listCompetitor({ tournamentId: tid, pageNum: 1, pageSize: 999 } as any).catch(() => null) : Promise.resolve(null),
-      tid != null ? listPlayer({ tournamentId: tid, pageNum: 1, pageSize: 999 } as any).catch(() => null) : Promise.resolve(null)
+      tid != null ? listCompetitor({ tournamentId: tid, pageNum: 1, pageSize: 999 } as any).catch(() => null) : Promise.resolve(null)
     ]);
     if (seq !== loadSeq) return;
     const match: any = (mr as any)?.data ?? mr ?? null;
@@ -385,9 +383,8 @@ const load = async () => {
       return Array.isArray(list) ? list : [];
     };
     const hit = unpack(cr).find((c: any) => String(c.id) === String(competitorId));
-    const player = unpack(plr).find((p: any) => String(p.competitorId) === String(competitorId));
-    avatar.value = player?.avatar || hit?.avatar || hit?.playerList?.[0]?.avatar || '';
-    if (!competitorName.value) competitorName.value = hit?.name || '';
+    avatars.value = (hit?.playerList || []).map((p: any) => p.avatar).filter(Boolean);
+    competitorName.value = teamName(hit?.playerList, competitorName.value || hit?.name || '');
     if (!competitorNumber.value) competitorNumber.value = hit?.number || '';
   } catch (e) {
     if (seq !== loadSeq) return;

@@ -154,7 +154,7 @@
                       :class="sideButtonClass('LEFT')"
                     >
                       <span class="block text-[9px] mb-1" :class="sideLabelClass('LEFT')">左方胜</span>
-                      <span class="truncate block max-w-[110px] mx-auto">{{ leftParticipant?.competitorName || '待定' }}</span>
+                      <span class="break-words block max-w-[140px] mx-auto">{{ leftParticipant?.competitorName || '待定' }}</span>
                     </button>
                     <button
                       @click="submitKnockout('DRAW')"
@@ -169,7 +169,7 @@
                       :class="sideButtonClass('RIGHT')"
                     >
                       <span class="block text-[9px] mb-1" :class="sideLabelClass('RIGHT')">右方胜</span>
-                      <span class="truncate block max-w-[110px] mx-auto">{{ rightParticipant?.competitorName || '待定' }}</span>
+                      <span class="break-words block max-w-[140px] mx-auto">{{ rightParticipant?.competitorName || '待定' }}</span>
                     </button>
                   </div>
                   <p v-if="!isArenaMode" class="text-[9px] text-neutral-600 mt-2 text-center">判平局将自动新增一轮加赛</p>
@@ -494,7 +494,7 @@
                     :class="sideButtonClass('LEFT')"
                   >
                     <span class="block text-[9px] mb-1" :class="sideLabelClass('LEFT')">左方胜</span>
-                    <span class="truncate block max-w-[110px] mx-auto">{{ leftParticipant?.competitorName || '待定' }}</span>
+                    <span class="break-words block max-w-[140px] mx-auto">{{ leftParticipant?.competitorName || '待定' }}</span>
                   </button>
                   <button
                     @click="submitKnockout('DRAW')"
@@ -509,7 +509,7 @@
                     :class="sideButtonClass('RIGHT')"
                   >
                     <span class="block text-[9px] mb-1" :class="sideLabelClass('RIGHT')">右方胜</span>
-                    <span class="truncate block max-w-[110px] mx-auto">{{ rightParticipant?.competitorName || '待定' }}</span>
+                    <span class="break-words block max-w-[140px] mx-auto">{{ rightParticipant?.competitorName || '待定' }}</span>
                   </button>
                 </div>
                 <p class="text-[9px] text-neutral-600 mt-2 text-center">判平局将自动新增一轮加赛</p>

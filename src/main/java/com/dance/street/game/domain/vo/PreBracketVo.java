@@ -40,6 +40,7 @@ public class PreBracketVo implements Serializable {
         private static final long serialVersionUID = 1L;
         private Long competitorId;
         private String name;
+        private List<TeamMemberVo> members;
         private Long seedRank;
         /** 来源参赛方(上一赛段) */
         private Long sourceCompetitorId;

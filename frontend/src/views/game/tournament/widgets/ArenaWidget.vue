@@ -26,8 +26,13 @@
               "
             >
               <div class="relative">
+                <div v-if="c.members?.length > 1" class="flex items-center justify-center">
+                  <template v-for="p in c.members" :key="p.playerId">
+                    <img v-if="p.avatar" :src="p.avatar" class="rounded-full object-cover min-w-0" :style="{width: sz(40) + 'px', aspectRatio: '1'}" @error="onImgError" />
+                  </template>
+                </div>
                 <img
-                  v-if="c.avatar"
+                  v-else-if="c.avatar"
                   :src="c.avatar"
                   class="rounded-full object-cover border-2"
                   :style="{ width: sz(68) + 'px', height: sz(68) + 'px' }"
@@ -49,7 +54,7 @@
                 </span>
               </div>
               <div class="w-full text-center min-w-0">
-                <div class="text-white font-bold truncate" :style="{ fontSize: sz(15) + 'px' }" :title="c.name">{{ c.name || '待定' }}</div>
+                <div class="text-white font-bold break-words text-center" :style="{ fontSize: sz(15) + 'px' }" :title="c.name">{{ c.name || '待定' }}</div>
                 <div class="text-amber-400 font-mono leading-tight" :style="{ fontSize: sz(17) + 'px' }">{{ c.points ?? 0 }}</div>
               </div>
             </div>
@@ -61,9 +66,14 @@
         <div class="flex-1 min-h-0 flex items-center justify-center px-6 py-3">
           <div v-if="currentMatch || queue.length >= 2" class="w-full h-full flex items-center justify-center gap-[6%]">
             <div class="flex flex-col items-center gap-2 flex-1 min-w-0 h-full justify-center">
-              <img v-if="defender.avatar" :src="defender.avatar" class="h-[58%] max-w-full object-contain" @error="onImgError" />
+              <div v-if="defender.members?.length > 1" class="flex h-[58%] w-full justify-center gap-1">
+                <template v-for="p in defender.members" :key="p.playerId">
+                  <img v-if="p.avatar" :src="p.avatar" class="min-w-0 object-contain" @error="onImgError" />
+                </template>
+              </div>
+              <img v-else-if="defender.avatar" :src="defender.avatar" class="h-[58%] max-w-full object-contain" @error="onImgError" />
               <div v-else class="h-[58%] w-full"></div>
-              <span class="text-white font-bold text-[clamp(14px,2vw,30px)] truncate max-w-full" :title="defender.name">{{
+              <span class="text-white font-bold text-[clamp(14px,2vw,30px)] break-words text-center max-w-full" :title="defender.name">{{
                 defender.name || '待定'
               }}</span>
               <span class="text-amber-400 font-mono text-[clamp(12px,1.5vw,22px)]">
@@ -73,9 +83,14 @@
             </div>
             <div class="flex-none text-white/40 font-black text-[clamp(18px,2.5vw,40px)]">VS</div>
             <div class="flex flex-col items-center gap-2 flex-1 min-w-0 h-full justify-center">
-              <img v-if="challenger.avatar" :src="challenger.avatar" class="h-[58%] max-w-full object-contain" @error="onImgError" />
+              <div v-if="challenger.members?.length > 1" class="flex h-[58%] w-full justify-center gap-1">
+                <template v-for="p in challenger.members" :key="p.playerId">
+                  <img v-if="p.avatar" :src="p.avatar" class="min-w-0 object-contain" @error="onImgError" />
+                </template>
+              </div>
+              <img v-else-if="challenger.avatar" :src="challenger.avatar" class="h-[58%] max-w-full object-contain" @error="onImgError" />
               <div v-else class="h-[58%] w-full"></div>
-              <span class="text-white font-bold text-[clamp(14px,2vw,30px)] truncate max-w-full" :title="challenger.name">{{
+              <span class="text-white font-bold text-[clamp(14px,2vw,30px)] break-words text-center max-w-full" :title="challenger.name">{{
                 challenger.name || '待定'
               }}</span>
               <span class="text-amber-400 font-mono text-[clamp(12px,1.5vw,22px)]">积分 {{ challenger.points ?? 0 }}</span>

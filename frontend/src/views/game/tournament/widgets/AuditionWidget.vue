@@ -39,10 +39,10 @@
               :style="{ width: sz(52) + 'px', height: sz(52) + 'px' }"
               :class="isCurrent(p.competitorId) ? 'border-amber-400/80' : 'border-white/15'"
             >
-              <img v-if="p.avatar" :src="p.avatar" class="w-full h-full object-cover" @error="onImgError" />
+              <img v-for="(url, idx) in p.avatars" :key="idx" :src="url" class="min-w-0 flex-1 h-full object-cover" @error="onImgError" />
             </div>
             <span
-              class="font-bold truncate max-w-full"
+              class="font-bold break-words text-center max-w-full"
               :style="{ fontSize: sz(13) + 'px' }"
               :class="isCurrent(p.competitorId) ? 'text-white' : 'text-white/80'"
             >
@@ -64,11 +64,11 @@
             <div
               class="rounded-full border-4 overflow-hidden flex items-center justify-center flex-none bg-white/5"
               :style="{ width: sz(180) + 'px', height: sz(180) + 'px' }"
-              :class="currentPlayer.avatar ? 'border-amber-400/80' : 'border-white/15'"
+              :class="currentPlayer.avatars.length ? 'border-amber-400/80' : 'border-white/15'"
             >
-              <img v-if="currentPlayer.avatar" :src="currentPlayer.avatar" class="w-full h-full object-cover" @error="onImgError" />
+              <img v-for="(url, idx) in currentPlayer.avatars" :key="idx" :src="url" class="min-w-0 flex-1 h-full object-cover" @error="onImgError" />
             </div>
-            <span class="text-white font-black truncate max-w-full" :style="{ fontSize: sz(28) + 'px' }">{{ currentPlayer.name || '待定' }}</span>
+            <span class="text-white font-black break-words text-center max-w-full" :style="{ fontSize: sz(28) + 'px' }">{{ currentPlayer.name || '待定' }}</span>
             <span class="text-amber-400 font-mono" :style="{ fontSize: sz(22) + 'px' }">No.{{ currentPlayer.number || '-' }}</span>
           </div>
           <div v-else class="text-white/40" :style="{ fontSize: sz(14) + 'px' }">等待标记当前上场选手</div>
@@ -89,7 +89,7 @@
             :style="{ width: sz(58) + 'px', height: sz(58) + 'px' }"
             :class="isCurrent(p.competitorId) ? 'border-amber-400/80' : 'border-white/15'"
           >
-            <img v-if="p.avatar" :src="p.avatar" class="w-full h-full object-cover" @error="onImgError" />
+            <img v-for="(url, idx) in p.avatars" :key="idx" :src="url" class="min-w-0 flex-1 h-full object-cover" @error="onImgError" />
           </div>
           <span
             class="font-bold truncate w-full text-center"
@@ -161,12 +161,13 @@
 </template>
 
 <script setup lang="ts">
+import { teamName } from '../../team';
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
 import { Ban } from 'lucide-vue-next';
 import StageSelector from '../stages/StageSelector.vue';
 import ColorInput from './common/ColorInput.vue';
-import { listMatch, listMatchParticipant, listCompetitor, listPlayer, getMatchCurrentCompetitor } from '@/api/game/screen';
+import { listMatch, listMatchParticipant, listCompetitor, getMatchCurrentCompetitor } from '@/api/game/screen';
 import { subscribeTournamentEvents, unsubscribeTournamentEvents } from '@/utils/tournamentEventSse';
 
 const props = defineProps<{
@@ -194,7 +195,7 @@ const loading = ref(false);
 const loadedOnce = ref(false);
 const error = ref('');
 const matches = ref<any[]>([]);
-const participants = ref<{ competitorId: string | number; number?: string; name?: string; avatar?: string; slot: number }[]>([]);
+const participants = ref<{ competitorId: string | number; number?: string; name?: string; avatars: string[]; slot: number }[]>([]);
 const currentCompetitorId = ref<string | number | null>(null);
 
 const orderedMatches = computed(() =>
@@ -305,24 +306,16 @@ const loadData = async () => {
       return;
     }
     // 参赛方 + 选手档案(名称/号码/头像)
-    const [pr, cr, plr]: any[] = await Promise.all([
+    const [pr, cr]: any[] = await Promise.all([
       listMatchParticipant({ matchId: mid, pageNum: 1, pageSize: 1000 } as any),
-      listCompetitor({ stageId: props.stageId, pageNum: 1, pageSize: 1000 } as any),
-      tournamentId.value != null ? listPlayer({ tournamentId: tournamentId.value, pageNum: 1, pageSize: 1000 } as any) : Promise.resolve(null)
+      listCompetitor({ stageId: props.stageId, pageNum: 1, pageSize: 1000 } as any)
     ]);
     if (seq !== loadSeq) return;
     const parts = pr?.data?.data || pr?.data || [];
     const comps = cr?.data?.data || cr?.data || [];
-    const players = plr?.data?.data || plr?.data || [];
     const compMap: Record<string, any> = {};
     comps.forEach((c: any) => {
       compMap[String(c.id)] = c;
-    });
-    const avatarByCompetitor: Record<string, string | undefined> = {};
-    players.forEach((p: any) => {
-      if (p.competitorId != null && p.avatar) {
-        avatarByCompetitor[String(p.competitorId)] = p.avatar;
-      }
     });
     participants.value = parts
       .filter((p: any) => p.competitorId != null)
@@ -331,8 +324,8 @@ const loadData = async () => {
         return {
           competitorId: p.competitorId,
           number: c.number != null ? String(c.number) : undefined,
-          name: c.name || p.competitorName,
-          avatar: avatarByCompetitor[String(p.competitorId)],
+          name: teamName(c.playerList, c.name || p.competitorName),
+          avatars: (c.playerList || []).map((m: any) => m.avatar).filter(Boolean),
           slot: Number(p.displaySlotIndex) || 0
         };
       })

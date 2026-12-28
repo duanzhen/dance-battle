@@ -2,6 +2,12 @@ package com.dance.street.game.stage;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.dance.street.game.domain.TCompetitor;
+import com.dance.street.game.domain.bo.CheckInBo;
+import com.dance.street.game.service.ITPlayerService;
+import com.dance.street.game.domain.TPlayer;
+import com.dance.street.game.mapper.TPlayerMapper;
+import com.dance.street.game.roster.StageRosterService;
+import com.dance.street.game.service.ITMatchService;
 import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchParticipant;
 import com.dance.street.game.domain.TMatchRound;
@@ -86,6 +92,11 @@ class KnockoutStateFlowTest {
     @Autowired
     private MatchExecutionService matchResultService;
 
+    @Autowired private ITPlayerService playerService;
+    @Autowired private TPlayerMapper players;
+    @Autowired private StageRosterService roster;
+    @Autowired private ITMatchService matchService;
+
     private Long newTournament(String name) {
         TTournament t = new TTournament();
         t.setName(name);
@@ -94,10 +105,16 @@ class KnockoutStateFlowTest {
     }
 
     private TStageVo newKnockoutStage(Long tid, String name, int teams, int advance, boolean thirdPlace) {
+        return newBattleStage(tid, name, teams, advance, thirdPlace, null);
+    }
+
+    private TStageVo newBattleStage(Long tid, String name, int teams, int advance, boolean thirdPlace, Long after) {
         TStageBo bo = new TStageBo();
         bo.setTournamentId(tid);
         bo.setName(name);
         bo.setStageMode("KNOCKOUT");
+        bo.setAfterStageId(after);
+        bo.setMembers(2L);
         bo.setStatus(StageConstants.STAGE_DRAFT);
         bo.setTeamCountStart((long) teams);
         bo.setTeamCountEnd((long) advance);
@@ -379,5 +396,51 @@ class KnockoutStateFlowTest {
         assertEquals(StageConstants.STAGE_SETTLED, stageMapper.selectById(stage.getId()).getStatus());
         assertEquals(2, countOutcome(stage.getId(), OutcomeStatusEnum.ADVANCE.getCode()),
             "两场半决赛的轮空胜者应直接晋级下一赛段");
+    }
+
+    @Test
+    void teamsKeepOneSeatAndAllPlayersThroughFinal() {
+        Long tid = newTournament("双人赛");
+        Long stage = newBattleStage(tid, "半决赛", 4, 2, false, null).getId();
+        Long target = newBattleStage(tid, "决赛", 2, 1, false, stage).getId();
+        for (int i = 1; i <= 4; i++) {
+            Long team = checkIn(tid, i, null);
+            assertEquals(team, checkIn(tid, i, team));
+            assertEquals(1L, competitorMapper.selectById(team).getType());
+            assertThrows(RuntimeException.class, () -> checkIn(tid, 1, team));
+        }
+        stageService.startStage(stage);
+        assertEquals(2, matchesOf(stage).size());
+        for (var game : matchesOf(stage)) {
+            var detail = matchService.queryById(game.getId());
+            assertEquals(2, detail.getLeftMembers().size());
+            assertEquals(2, detail.getRightMembers().size());
+            assertTrue(detail.getLeftName().contains(" · "));
+            finishByDirector(game.getId());
+        }
+        assertTrue(stageService.completeStage(stage).getCompleted());
+        assertEquals(2, roster.previewAssembled(target).getItems().size());
+        assertTrue(stageService.getPreBracket(target).getSeededCompetitors().stream()
+            .allMatch(seed -> seed.getMembers().size() == 2));
+        assertEquals(2, roster.applyRoster(target));
+        assertTrue(roster.listStageParticipants(target).getItems().stream().allMatch(p -> p.getMembers().size() == 2));
+        stageService.startStage(target);
+        assertEquals(1, matchesOf(target).size());
+        finishByDirector(matchesOf(target).getFirst().getId());
+        assertTrue(stageService.completeStage(target).getCompleted());
+    }
+
+    private Long checkIn(Long tournament, int number, Long team) {
+        TPlayer player = new TPlayer();
+        player.setTournamentId(tournament);
+        player.setName("成员" + number + (team == null ? "A" : "B"));
+        players.insert(player);
+        CheckInBo bo = new CheckInBo();
+        bo.setPlayerId(player.getId());
+        bo.setCompetitorNumber(String.valueOf(number));
+        bo.setCheckInType(team == null ? "CREATE" : "JOIN");
+        bo.setCompetitorId(team);
+        playerService.checkIn(bo);
+        return players.selectById(player.getId()).getCompetitorId();
     }
 }

@@ -368,6 +368,10 @@ public class TPlayerServiceImpl implements ITPlayerService {
         }
 
         Long competitorId;
+        if (StageModeEnum.require(firstStage.getStageMode()).knockout()
+            && !StageConstants.STAGE_DRAFT.equals(firstStage.getStatus())) {
+            throw new ServiceException("对阵已开始，不能变更队伍成员");
+        }
         String checkInType = bo.getCheckInType();
         boolean deferCircle = Boolean.TRUE.equals(bo.getDeferCircle());
         if (deferCircle && !"CREATE".equalsIgnoreCase(checkInType)) {
@@ -453,6 +457,8 @@ public class TPlayerServiceImpl implements ITPlayerService {
             memberBo.setPlayerId(playerId);
             memberBo.setRole("MEMBER");
             competitorMemberService.insertByBo(memberBo);
+            competitorMapper.update(null, Wrappers.<TCompetitor>lambdaUpdate()
+                .eq(TCompetitor::getId, competitorId).set(TCompetitor::getType, 1L));
             signedCheckInNumber = checkInNumber;
 
         } else {
@@ -594,6 +600,14 @@ public class TPlayerServiceImpl implements ITPlayerService {
             competitorMemberMapper.delete(Wrappers.<TCompetitorMember>lambdaQuery()
                 .eq(TCompetitorMember::getCompetitorId, competitor.getId())
                 .eq(TCompetitorMember::getPlayerId, playerId));
+            if (memberCount == 2) {
+                TCompetitorMember last = competitorMemberMapper.selectOne(Wrappers.<TCompetitorMember>lambdaQuery()
+                    .eq(TCompetitorMember::getCompetitorId, competitor.getId()));
+                TPlayer remaining = baseMapper.selectById(last.getPlayerId());
+                competitorMapper.update(null, Wrappers.<TCompetitor>lambdaUpdate()
+                    .eq(TCompetitor::getId, competitor.getId()).set(TCompetitor::getType, 0L)
+                    .set(TCompetitor::getName, remaining.getName()));
+            }
         } else {
             // 最后一名成员:从圈场次移除并清理参赛单位(已有打分记录时由底层拦截)
             checkInService.removeCheckInCompetitor(firstStage.getId(), competitor.getId());

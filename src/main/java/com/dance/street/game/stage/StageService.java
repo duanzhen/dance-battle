@@ -394,6 +394,17 @@ public class StageService {
     }
 
     private void normalizeAndValidateConfig(TStage patch, TStage oldStage, StageModeEnum mode, AbstractStage impl) {
+        if (patch.getMembers() != null && patch.getMembers() < 1) {
+            throw new ServiceException("每队签到人数上限至少为 1");
+        }
+        if (oldStage != null && patch.getMembers() != null && changed(oldStage.getMembers(), patch.getMembers())
+            && stageChain.isEntry(oldStage)) {
+            List<TCompetitor> registered = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
+                .eq(TCompetitor::getStageId, oldStage.getId()));
+            if (rosterService.memberPlayersOf(registered).values().stream().anyMatch(ids -> ids.size() > patch.getMembers())) {
+                throw new ServiceException("已有队伍超过设置的人数上限，请先调整签到名单");
+            }
+        }
         Long start = patch.getTeamCountStart() != null
             ? patch.getTeamCountStart() : (oldStage == null ? null : oldStage.getTeamCountStart());
         Long end = patch.getTeamCountEnd() != null
@@ -522,7 +533,7 @@ public class StageService {
                     autoInit(stageId);
                     stage = requireStage(stageId);
                 }
-                if (mode == StageModeEnum.AUDITION || mode == StageModeEnum.RANK || mode == StageModeEnum.KNOCKOUT) {
+                if (mode == StageModeEnum.AUDITION || mode == StageModeEnum.RANK || mode.knockout()) {
                     GenerateMatchesBo gm = new GenerateMatchesBo();
                     gm.setStageId(stageId);
                     generateMatches(gm);

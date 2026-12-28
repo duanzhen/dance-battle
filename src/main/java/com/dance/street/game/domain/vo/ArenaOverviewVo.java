@@ -51,6 +51,7 @@ public class ArenaOverviewVo implements Serializable {
         private String number;
 
         private String avatar;
+        private List<TeamMemberVo> members;
 
         /** 累计胜场数(积分) */
         private Integer points;

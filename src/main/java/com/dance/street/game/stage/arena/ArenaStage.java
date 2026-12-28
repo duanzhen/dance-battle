@@ -4,11 +4,9 @@ import com.dance.street.game.stage.AbstractBattleStage;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.dance.street.game.domain.TCompetitor;
-import com.dance.street.game.domain.TCompetitorMember;
 import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchParticipant;
 import com.dance.street.game.domain.TMatchRound;
-import com.dance.street.game.domain.TPlayer;
 import com.dance.street.game.domain.TRoundScore;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.bo.SubmitResultBo;
@@ -23,13 +21,10 @@ import com.dance.street.game.common.enums.MatchModeEnum;
 import com.dance.street.game.common.enums.MatchOutcomeEnum;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
 import com.dance.street.game.common.enums.StageModeEnum;
-import com.dance.street.game.mapper.TCompetitorMemberMapper;
-import com.dance.street.game.mapper.TPlayerMapper;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.redis.utils.RedisUtils;
 import org.dromara.common.core.exception.ServiceException;
-import org.dromara.common.core.utils.StringUtils;
+import com.dance.street.game.domain.vo.TeamMemberVo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,13 +43,10 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ArenaStage extends AbstractBattleStage {
 
     public static final Comparator<TCompetitor> SEED_COMPARATOR = DEFAULT_SEED_COMPARATOR;
 
-    private final TCompetitorMemberMapper competitorMemberMapper;
-    private final TPlayerMapper playerMapper;
 
     @Override
     public StageModeEnum mode() {
@@ -215,11 +207,11 @@ public class ArenaStage extends AbstractBattleStage {
         Map<Long, TCompetitor> compMap = comps.stream().collect(Collectors.toMap(TCompetitor::getId, c -> c));
         Map<Long, Integer> points = arenaPoints(stageId);
         List<Long> queue = computeArenaQueue(stageId);
-        Map<Long, String> avatars = loadAvatarMap(new ArrayList<>(compMap.keySet()));
+        var teams = rosterService.teams(compMap.keySet());
 
         List<ArenaOverviewVo.CompetitorInfo> queueList = new ArrayList<>();
         for (int i = 0; i < queue.size(); i++) {
-            queueList.add(toArenaCompetitor(queue.get(i), compMap, avatars, points, i + 1));
+            queueList.add(toArenaCompetitor(queue.get(i), compMap, teams, points, i + 1));
         }
         vo.setQueue(queueList);
 
@@ -236,10 +228,10 @@ public class ArenaStage extends AbstractBattleStage {
             mi.setMatchId(cur.getId());
             mi.setMatchName(cur.getName());
             if (!parts.isEmpty() && parts.get(0).getCompetitorId() != null) {
-                mi.setDefender(toArenaCompetitor(parts.get(0).getCompetitorId(), compMap, avatars, points, 1));
+                mi.setDefender(toArenaCompetitor(parts.get(0).getCompetitorId(), compMap, teams, points, 1));
             }
             if (parts.size() > 1 && parts.get(1).getCompetitorId() != null) {
-                mi.setChallenger(toArenaCompetitor(parts.get(1).getCompetitorId(), compMap, avatars, points, 2));
+                mi.setChallenger(toArenaCompetitor(parts.get(1).getCompetitorId(), compMap, teams, points, 2));
             }
             vo.setCurrentMatch(mi);
         }
@@ -429,46 +421,19 @@ public class ArenaStage extends AbstractBattleStage {
 
     private ArenaOverviewVo.CompetitorInfo toArenaCompetitor(Long competitorId,
                                                              Map<Long, TCompetitor> compMap,
-                                                             Map<Long, String> avatars,
+                                                             Map<Long, List<TeamMemberVo>> teams,
                                                              Map<Long, Integer> points,
                                                              int queueIndex) {
         TCompetitor c = compMap.get(competitorId);
         ArenaOverviewVo.CompetitorInfo ci = new ArenaOverviewVo.CompetitorInfo();
         ci.setCompetitorId(competitorId);
-        ci.setName(c != null ? c.getName() : null);
+        ci.setMembers(teams.get(competitorId));
+        ci.setName(TeamMemberVo.displayName(ci.getMembers(), c != null ? c.getName() : null));
         ci.setNumber(c != null ? c.getNumber() : null);
-        ci.setAvatar(avatars.get(competitorId));
+        ci.setAvatar(TeamMemberVo.avatarOf(ci.getMembers()));
         ci.setPoints(points.getOrDefault(competitorId, 0));
         ci.setQueueIndex(queueIndex);
         return ci;
     }
 
-    private Map<Long, String> loadAvatarMap(List<Long> compIds) {
-        Map<Long, String> map = new HashMap<>();
-        if (compIds == null || compIds.isEmpty()) {
-            return map;
-        }
-        List<TCompetitorMember> members = competitorMemberMapper.selectList(Wrappers.<TCompetitorMember>lambdaQuery()
-            .in(TCompetitorMember::getCompetitorId, compIds));
-        if (members.isEmpty()) {
-            return map;
-        }
-        List<Long> playerIds = members.stream()
-            .map(TCompetitorMember::getPlayerId).filter(Objects::nonNull).distinct().toList();
-        if (playerIds.isEmpty()) {
-            return map;
-        }
-        Map<Long, String> avatars = playerMapper.selectList(Wrappers.<TPlayer>lambdaQuery()
-                .in(TPlayer::getId, playerIds))
-            .stream()
-            .filter(p -> StringUtils.isNotBlank(p.getAvatar()))
-            .collect(Collectors.toMap(TPlayer::getId, TPlayer::getAvatar, (a, b) -> a));
-        for (TCompetitorMember mem : members) {
-            String av = avatars.get(mem.getPlayerId());
-            if (StringUtils.isNotBlank(av)) {
-                map.putIfAbsent(mem.getCompetitorId(), av);
-            }
-        }
-        return map;
-    }
 }

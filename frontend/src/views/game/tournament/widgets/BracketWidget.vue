@@ -11,26 +11,16 @@
         <div v-for="row in listRows" :key="row.match.id" class="bracket-list-row">
           <div class="bracket-list-card">
             <span class="bracket-list-side" :class="{ 'winner-gold': showWinner && isWinner(row.left) }">
-              <img
-                v-if="showAvatar && row.left && avatarOf(row.left.competitorId)"
-                :src="avatarOf(row.left.competitorId)"
-                class="bracket-avatar"
-                :style="avatarStyle"
-                alt=""
-                @error="onAvatarError"
-              />
+              <span v-if="showAvatar && avatarOf(row.left?.competitorId)?.length" class="team-avatars">
+                <img v-for="(url, i) in avatarOf(row.left?.competitorId)" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span class="name" :style="fz(1)" :title="listName(row.left)">{{ nameOrBlank(listName(row.left)) }}</span>
             </span>
             <span class="bracket-list-vs" :style="fz(0.8)">VS</span>
             <span class="bracket-list-side" :class="{ 'winner-gold': showWinner && isWinner(row.right) }">
-              <img
-                v-if="showAvatar && row.right && avatarOf(row.right.competitorId)"
-                :src="avatarOf(row.right.competitorId)"
-                class="bracket-avatar"
-                :style="avatarStyle"
-                alt=""
-                @error="onAvatarError"
-              />
+              <span v-if="showAvatar && avatarOf(row.right?.competitorId)?.length" class="team-avatars">
+                <img v-for="(url, i) in avatarOf(row.right?.competitorId)" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span class="name" :style="fz(1)" :title="listName(row.right)">{{ nameOrBlank(listName(row.right)) }}</span>
             </span>
           </div>
@@ -40,27 +30,17 @@
       <div v-else-if="isFinal" class="w-full h-full flex flex-col items-center justify-between gap-3 px-2 py-2">
         <!-- 冠军卡:顶部,窄宽度 -->
         <div class="final-card champion-card" :class="{ 'final-win': !!champion }">
-          <img
-            v-if="showAvatar && champion?.avatar"
-            :src="champion?.avatar"
-            class="bracket-avatar"
-            :style="avatarStyle"
-            alt=""
-            @error="onAvatarError"
-          />
+          <span v-if="showAvatar && champion?.avatar?.length" class="team-avatars">
+                <img v-for="(url, i) in champion?.avatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
           <span class="name" :class="{ 'winner-gold': showWinner && !!champion }" :style="fz(1)">{{ nameOrBlank(champion?.name) }}</span>
         </div>
         <!-- 左右半区:下方 -->
         <div class="flex items-center justify-between min-h-0 w-full">
           <div class="final-card" :class="{ 'final-win': champion && champion.competitorId === finalists.left?.competitorId }">
-            <img
-              v-if="showAvatar && finalists.left?.avatar"
-              :src="finalists.left?.avatar"
-              class="bracket-avatar"
-              :style="avatarStyle"
-              alt=""
-              @error="onAvatarError"
-            />
+            <span v-if="showAvatar && finalists.left?.avatar?.length" class="team-avatars">
+                <img v-for="(url, i) in finalists.left?.avatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
             <span
               class="name"
               :class="{ 'winner-gold': showWinner && champion && champion.competitorId === finalists.left?.competitorId }"
@@ -70,14 +50,9 @@
             >
           </div>
           <div class="final-card" :class="{ 'final-win': champion && champion.competitorId === finalists.right?.competitorId }">
-            <img
-              v-if="showAvatar && finalists.right?.avatar"
-              :src="finalists.right?.avatar"
-              class="bracket-avatar"
-              :style="avatarStyle"
-              alt=""
-              @error="onAvatarError"
-            />
+            <span v-if="showAvatar && finalists.right?.avatar?.length" class="team-avatars">
+                <img v-for="(url, i) in finalists.right?.avatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
             <span
               class="name"
               :class="{ 'winner-gold': showWinner && champion && champion.competitorId === finalists.right?.competitorId }"
@@ -93,27 +68,17 @@
         <div class="flex-1 flex items-stretch justify-between gap-2 min-h-0">
           <div class="flex-none flex flex-col justify-between items-center min-h-0">
             <div class="final-card" :class="{ 'final-win': semi.left?.top?.win }">
-              <img
-                v-if="showAvatar && semi.left?.top?.avatar"
-                :src="semi.left?.top?.avatar"
-                class="bracket-avatar"
-                :style="avatarStyle"
-                alt=""
-                @error="onAvatarError"
-              />
+              <span v-if="showAvatar && semi.left?.top?.avatar?.length" class="team-avatars">
+                <img v-for="(url, i) in semi.left?.top?.avatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span class="name" :class="{ 'winner-gold': showWinner && semi.left?.top?.win }" :style="fz(1)" :title="semi.left?.top?.name || ''">{{
                 nameOrBlank(semi.left?.top?.name)
               }}</span>
             </div>
             <div class="final-card" :class="{ 'final-win': semi.left?.bottom?.win }">
-              <img
-                v-if="showAvatar && semi.left?.bottom?.avatar"
-                :src="semi.left?.bottom?.avatar"
-                class="bracket-avatar"
-                :style="avatarStyle"
-                alt=""
-                @error="onAvatarError"
-              />
+              <span v-if="showAvatar && semi.left?.bottom?.avatar?.length" class="team-avatars">
+                <img v-for="(url, i) in semi.left?.bottom?.avatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span
                 class="name"
                 :class="{ 'winner-gold': showWinner && semi.left?.bottom?.win }"
@@ -126,27 +91,17 @@
           <div style="flex: 1; min-width: 0"></div>
           <div class="flex-none flex flex-col justify-between items-center min-h-0">
             <div class="final-card" :class="{ 'final-win': semi.right?.top?.win }">
-              <img
-                v-if="showAvatar && semi.right?.top?.avatar"
-                :src="semi.right?.top?.avatar"
-                class="bracket-avatar"
-                :style="avatarStyle"
-                alt=""
-                @error="onAvatarError"
-              />
+              <span v-if="showAvatar && semi.right?.top?.avatar?.length" class="team-avatars">
+                <img v-for="(url, i) in semi.right?.top?.avatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span class="name" :class="{ 'winner-gold': showWinner && semi.right?.top?.win }" :style="fz(1)" :title="semi.right?.top?.name || ''">{{
                 nameOrBlank(semi.right?.top?.name)
               }}</span>
             </div>
             <div class="final-card" :class="{ 'final-win': semi.right?.bottom?.win }">
-              <img
-                v-if="showAvatar && semi.right?.bottom?.avatar"
-                :src="semi.right?.bottom?.avatar"
-                class="bracket-avatar"
-                :style="avatarStyle"
-                alt=""
-                @error="onAvatarError"
-              />
+              <span v-if="showAvatar && semi.right?.bottom?.avatar?.length" class="team-avatars">
+                <img v-for="(url, i) in semi.right?.bottom?.avatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span
                 class="name"
                 :class="{ 'winner-gold': showWinner && semi.right?.bottom?.win }"
@@ -166,7 +121,7 @@
         </div>
       </div>
       <div v-else-if="stageModeError" class="w-full flex items-center justify-center text-neutral-600 text-xs text-center px-2">
-        对战树仅支持淘汰赛赛段,请在编辑模式重新绑定
+        对战树支持淘汰赛和擂台赛,请在编辑模式重新绑定
       </div>
       <div
         v-else-if="leftSlots.length === 0 && rightSlots.length === 0"
@@ -183,7 +138,9 @@
         >
           <template v-for="(s, i) in leftSlots" :key="'l' + i">
             <div class="final-card" :class="{ 'final-win': s.leftWin, 'final-bye': s.leftBye }">
-              <img v-if="showAvatar && s.leftAvatar" :src="s.leftAvatar" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              <span v-if="showAvatar && s.leftAvatar?.length" class="team-avatars">
+                <img v-for="(url, i) in s.leftAvatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span
                 class="name"
                 :class="{ 'winner-gold': showWinner && s.leftWin }"
@@ -193,14 +150,9 @@
               >
             </div>
             <div class="final-card" :class="{ 'final-win': s.rightWin, 'final-bye': s.rightBye }">
-              <img
-                v-if="showAvatar && s.rightAvatar"
-                :src="s.rightAvatar"
-                class="bracket-avatar"
-                :style="avatarStyle"
-                alt=""
-                @error="onAvatarError"
-              />
+              <span v-if="showAvatar && s.rightAvatar?.length" class="team-avatars">
+                <img v-for="(url, i) in s.rightAvatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span
                 class="name"
                 :class="{ 'winner-gold': showWinner && s.rightWin }"
@@ -221,18 +173,15 @@
         >
           <template v-for="(s, i) in rightSlots" :key="'r' + i">
             <div class="final-card" :class="{ 'final-win': s.leftWin, 'final-bye': s.leftBye }">
-              <img v-if="showAvatar && s.leftAvatar" :src="s.leftAvatar" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              <span v-if="showAvatar && s.leftAvatar?.length" class="team-avatars">
+                <img v-for="(url, i) in s.leftAvatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span class="name" :style="fz(1)" :title="s.leftSrc ? s.leftName + ' · ' + s.leftSrc : s.leftName">{{ nameOrBlank(s.leftName) }}</span>
             </div>
             <div class="final-card" :class="{ 'final-win': s.rightWin, 'final-bye': s.rightBye }">
-              <img
-                v-if="showAvatar && s.rightAvatar"
-                :src="s.rightAvatar"
-                class="bracket-avatar"
-                :style="avatarStyle"
-                alt=""
-                @error="onAvatarError"
-              />
+              <span v-if="showAvatar && s.rightAvatar?.length" class="team-avatars">
+                <img v-for="(url, i) in s.rightAvatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+              </span>
               <span class="name" :style="fz(1)" :title="s.rightSrc ? s.rightName + ' · ' + s.rightSrc : s.rightName">{{ nameOrBlank(s.rightName) }}</span>
             </div>
           </template>
@@ -335,6 +284,7 @@
 </template>
 
 <script setup lang="ts">
+import { teamName } from '../../team';
 import { ref, watch, onMounted, onUnmounted, computed } from 'vue';
 import { Ban } from 'lucide-vue-next';
 import StageSelector from '../stages/StageSelector.vue';
@@ -472,6 +422,9 @@ const nextPow2 = (v: number): number => {
 
 const compById = computed(() => {
   const m: Record<string, any> = {};
+  preSeeds.value.forEach((c) => {
+    if (c.competitorId != null) m[c.competitorId] = c;
+  });
   competitors.value.forEach((c) => {
     m[c.id] = c;
   });
@@ -607,8 +560,8 @@ interface BracketSlot {
   status: string;
   leftName: string;
   rightName: string;
-  leftAvatar: string;
-  rightAvatar: string;
+  leftAvatar: string[];
+  rightAvatar: string[];
   leftScore: string;
   rightScore: string;
   leftWin: boolean;
@@ -622,7 +575,7 @@ interface BracketSlot {
 const nameOf = (cid: any) => {
   if (cid == null) return '';
   const c = compById.value[cid];
-  return c?.name || `#${cid}`;
+  return teamName(membersOf(cid), c?.name || `#${cid}`);
 };
 
 /** 是否显示头像:配置项默认关闭 */
@@ -632,14 +585,17 @@ const showWinner = computed(() => props.showWinner === true);
 /** 列表模式:按场次顺序一列展示 */
 const listMode = computed(() => props.listMode === true);
 
-/** 参赛方头像:取该参赛方关联选手中第一个有头像的(与当前场次/大屏组件同一口径) */
-const avatarOf = (cid: any): string => {
-  if (cid == null) return '';
-  const list = compById.value[cid]?.playerList;
-  if (!Array.isArray(list)) return '';
-  const hit = list.find((p: any) => !!p?.avatar);
-  return hit?.avatar || '';
-};
+// 已开赛用当场阵容，预排用上一轮晋级阵容。
+const matchTeams = computed(() => {
+  const teams: Record<string, any[]> = {};
+  for (const m of matches.value) {
+    if (m.leftCompetitorId && m.leftMembers) teams[m.leftCompetitorId] = m.leftMembers;
+    if (m.rightCompetitorId && m.rightMembers) teams[m.rightCompetitorId] = m.rightMembers;
+  }
+  return teams;
+});
+const membersOf = (cid: any) => matchTeams.value[cid] ?? compById.value[cid]?.members ?? compById.value[cid]?.playerList ?? [];
+const avatarOf = (cid: any): string[] => membersOf(cid).map((p: any) => p?.avatar).filter(Boolean);
 
 /** 头像尺寸随字号联动,保持与名字同一视觉比例 */
 const avatarStyle = computed(() => {
@@ -738,8 +694,8 @@ const arenaSlots = computed<BracketSlot[]>(() => {
       status: 'PENDING',
       // 擂台赛空座位什么都不显示(不写「待定」也不写「轮空」):队列里空着就是个空位。
       // 用不断行空格而不是空串,否则这一行没有行盒、卡片会被压扁。
-      leftName: left?.name || BLANK_NAME,
-      rightName: right?.name || BLANK_NAME,
+      leftName: teamName(left?.members ?? left?.playerList, left?.name) || BLANK_NAME,
+      rightName: teamName(right?.members ?? right?.playerList, right?.name) || BLANK_NAME,
       leftAvatar: avatarOf(idOf(left)),
       rightAvatar: avatarOf(idOf(right)),
       leftScore: '',
@@ -797,8 +753,8 @@ const bracketSlots = computed<BracketSlot[]>(() => {
           name: `预排 ${p.position}`,
           status: 'PENDING',
           // 对应场次未打完(TBD)留空不写字;无对应场次/无参赛方=轮空
-          leftName: p.left?.name || (p.leftStatus === 'BYE' ? '轮空' : ''),
-          rightName: p.right?.name || (p.rightStatus === 'BYE' ? '轮空' : ''),
+          leftName: teamName(p.left?.members, p.left?.name) || (p.leftStatus === 'BYE' ? '轮空' : ''),
+          rightName: teamName(p.right?.members, p.right?.name) || (p.rightStatus === 'BYE' ? '轮空' : ''),
           leftAvatar: avatarOf(p.left?.competitorId),
           rightAvatar: avatarOf(p.right?.competitorId),
           leftScore: '',
@@ -832,8 +788,8 @@ const bracketSlots = computed<BracketSlot[]>(() => {
             status: 'PENDING',
             leftName: BLANK_NAME,
             rightName: BLANK_NAME,
-            leftAvatar: '',
-            rightAvatar: '',
+            leftAvatar: [],
+            rightAvatar: [],
             leftScore: '',
             rightScore: '',
             leftWin: false,
@@ -872,8 +828,8 @@ const bracketSlots = computed<BracketSlot[]>(() => {
       order: i % half,
       name: '待对阵',
       status: 'PENDING',
-      leftName: left?.name || BLANK_NAME,
-      rightName: right?.name || '轮空',
+      leftName: teamName(left?.members ?? left?.playerList, left?.name) || BLANK_NAME,
+      rightName: teamName(right?.members ?? right?.playerList, right?.name) || '轮空',
       leftAvatar: avatarOf(left?.id),
       rightAvatar: avatarOf(right?.id),
       leftScore: '',
@@ -917,9 +873,9 @@ const finalists = computed(() => {
     if (pair) {
       const toPreCard = (s: any, st: string) => {
         if (s) {
-          return { competitorId: s.competitorId, name: s.name || '', avatar: avatarOf(s.competitorId), score: '' };
+          return { competitorId: s.competitorId, name: teamName(s.members, s.name || ''), avatar: avatarOf(s.competitorId), score: '' };
         }
-        return { competitorId: null, name: st === 'BYE' ? '轮空' : '\u00A0', avatar: '', score: '' };
+        return { competitorId: null, name: st === 'BYE' ? '轮空' : '\u00A0', avatar: [], score: '' };
       };
       out.left = toPreCard(pair.left, pair.leftStatus);
       out.right = toPreCard(pair.right, pair.rightStatus);
@@ -1005,7 +961,7 @@ const semi = computed(() => {
     return out;
   }
   // 未生成正式场次(预排 2 对 / 种子 4 人):两列各一对 → 左上左下、右上右下
-  const toCard = (name: string, avatar: string, win: boolean) => ({ competitorId: null, name, avatar, win });
+  const toCard = (name: string, avatar: string[], win: boolean) => ({ competitorId: null, name, avatar, win });
   const lp = leftSlots.value[0];
   const rp = rightSlots.value[0];
   out.left = lp ? { top: toCard(lp.leftName, lp.leftAvatar, lp.leftWin), bottom: toCard(lp.rightName, lp.rightAvatar, lp.rightWin) } : null;
@@ -1107,8 +1063,8 @@ const handleTournamentEvent = (data: any) => {
   opacity: 0.35;
 }
 .slot .name {
-  /* 名字绝不省略号、绝不换行:放不下就直接溢出 */
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   min-width: 1ch;
   max-width: 100%;
 }
@@ -1128,8 +1084,8 @@ const handleTournamentEvent = (data: any) => {
   max-width: var(--bracket-card-width, 9em);
 }
 .final-card .name {
-  /* white-space: pre 不会折叠 NBSP,空名字也能稳定撑出宽高 */
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   text-align: center;
   min-width: 1ch;
   min-height: 1.3em;
@@ -1145,6 +1101,14 @@ const handleTournamentEvent = (data: any) => {
   margin-left: -14em;
 }
 /* 选手头像:圆形裁剪 + 描边,尺寸随字号由 avatarStyle 注入 */
+.team-avatars {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.team-avatars .bracket-avatar + .bracket-avatar {
+  margin-left: -0.7em;
+}
 .bracket-avatar {
   flex: none;
   border-radius: 50%;
@@ -1220,8 +1184,8 @@ const handleTournamentEvent = (data: any) => {
   text-align: center;
 }
 .bracket-list-side .name {
-  /* 列表模式同样保留 NBSP,避免空名字导致行高跳变 */
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   min-width: 1ch;
   min-height: 1.3em;
 }

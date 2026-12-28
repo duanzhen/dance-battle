@@ -39,7 +39,7 @@
 
       <!-- 选手数量预览 -->
       <div class="bg-black/50 border border-neutral-800 rounded-lg p-3">
-        <div class="text-xs text-neutral-500 mb-1">参赛选手</div>
+        <div class="text-xs text-neutral-500 mb-1">参赛席位</div>
         <div class="flex items-center justify-between text-sm">
           <span class="text-neutral-400">起始</span>
           <span class="text-white font-mono">
@@ -52,6 +52,12 @@
           <span class="text-amber-500 font-mono">{{ localStage.teamCountEnd }}</span>
         </div>
       </div>
+
+      <label v-if="!localStage.prevStageId && localStage.status === 'DRAFT'" class="block text-xs text-neutral-400">
+        每队签到人数上限
+        <el-input-number v-model="localStage.members" :min="1" :precision="0" size="small" class="mt-2" @change="handleUpdate" />
+        <span class="block mt-1 text-neutral-500">同一号码为一队，共用一个对阵席位</span>
+      </label>
 
       <!-- 流程生命周期操作 -->
       <div class="pt-4 border-t border-neutral-800 space-y-2">

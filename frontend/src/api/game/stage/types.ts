@@ -1,6 +1,7 @@
 import { RosterVO } from './rosterTypes';
 
 export interface StageVO {
+  members?: number;
   /**
    *
    */
@@ -94,6 +95,7 @@ export interface StageVO {
 }
 
 export interface StageForm extends BaseEntity {
+  members?: number;
   /**
    *
    */

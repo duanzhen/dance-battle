@@ -157,6 +157,11 @@
                   placeholder="输入赛段名称"
                 />
               </div>
+              <label v-if="!stages.length" class="mt-4 flex items-center gap-3 text-xs text-neutral-400">
+                每队签到人数上限
+                <el-input-number v-model="tempStage.members" :min="1" :precision="0" size="small" />
+                同一号码为一队，共用一个对阵席位
+              </label>
               <div class="mt-6 pt-6 border-t border-neutral-800">
                 <component
                   v-if="getStageConfigComponent(selectedCreateMode)"
@@ -297,6 +302,7 @@ import { StageMode, StageData, ConfigMode } from './stages/types';
 
 // --- 类型定义 ---
 interface Stage {
+  members?: number;
   id: string;
   name: string;
   stageMode: string;
@@ -407,6 +413,7 @@ const loadStages = async (keepSelection: boolean = false) => {
       id: String(item.id),
       name: item.name,
       stageMode: item.stageMode,
+      members: Number(item.members || 1),
       format: item.format,
       teamCountStart: item.teamCountStart,
       teamCountEnd: item.teamCountEnd,
@@ -704,6 +711,7 @@ const selectCreateType = (mode: StageMode) => {
     id: 'temp',
     name: newStageData.value.name,
     stageMode: mode,
+    members: 1,
     status: 'DRAFT',
     ruleConfig: JSON.stringify(defaultConfigs[mode]),
     teamCountStart: 0,
@@ -852,6 +860,7 @@ const handleCreateStage = async (stageMode: StageMode, name: string, status: str
       tournamentId: String(tournamentId.value),
       name: name,
       stageMode: stageMode,
+      members: Number(tempStage.value.members || 1),
       // 海选为打分制,无 BO1/BO3;其余赛制按配置
       format: stageMode === StageMode.AUDITION ? '' : config.format || 'BO1',
       // 人数按赛制解析(见 resolveStageSize):各赛制配置里字段位置不同,只读顶层会写成 0
@@ -919,6 +928,7 @@ const handleStageUpdate = async (updatedStage: StageData) => {
     const formData: StageConfigForm = {
       name: updatedStage.name,
       stageMode: updatedStage.stageMode,
+      members: updatedStage.members,
       teamCountStart: updatedStage.teamCountStart,
       teamCountEnd: updatedStage.teamCountEnd,
       status: updatedStage.status,

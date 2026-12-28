@@ -23,7 +23,7 @@
             <div class="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-1 scrollbar-hide">
               <div v-for="p in col.advancers" :key="p.competitorId" class="flex items-center gap-1.5 px-1 py-1" :style="fz(1)">
                 <span class="text-white/45 font-mono flex-none">No.{{ number(p) }}</span>
-                <span class="flex-1 truncate text-white">{{ name(p) }}</span>
+                <span class="flex-1 break-words text-white">{{ name(p) }}</span>
                 <span v-if="showScore" class="text-white/60 font-mono flex-none">{{ score(p) }}</span>
               </div>
               <div v-if="!col.advancers.length" class="text-white/30 text-center py-2" :style="fz(0.85)">待定</div>
@@ -63,6 +63,7 @@
 </template>
 
 <script setup lang="ts">
+import { teamName } from '../../team';
 import { ref, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import StageSelector from '../stages/StageSelector.vue';
@@ -280,7 +281,7 @@ const loadData = async () => {
 
 const name = (p: any) => {
   const c = compMap.value[p?.competitorId];
-  return c?.name || p?.competitorName || `#${p?.competitorId}`;
+  return teamName(c?.playerList, c?.name || p?.competitorName || `#${p?.competitorId}`);
 };
 const number = (p: any) => {
   const c = compMap.value[p?.competitorId];

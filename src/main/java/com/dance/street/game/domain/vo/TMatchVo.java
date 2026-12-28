@@ -126,6 +126,8 @@ public class TMatchVo implements Serializable {
      * 本场胜者名称;未结算/平局加赛中为 null
      */
     private String winnerName;
+    private List<TeamMemberVo> leftMembers;
+    private List<TeamMemberVo> rightMembers;
 
     /**
      * 结果公布模式:AUTO/MANUAL/DIRECTOR

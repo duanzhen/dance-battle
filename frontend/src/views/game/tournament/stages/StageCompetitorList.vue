@@ -196,7 +196,11 @@
                   </button>
                 </template>
                 <template v-else>
-                  <span class="text-sm font-medium text-white truncate">{{ competitor.name }}</span>
+                  <span class="text-sm font-medium text-white break-words">{{ competitor.name }}
+                    <span v-if="(competitor.playerList?.length || 0) > 1" class="block text-xs text-amber-400">
+                      {{ competitor.playerList?.map(p => p.name).join(' · ') }}
+                    </span>
+                  </span>
                   <button
                     class="flex-shrink-0 p-1 rounded text-neutral-500 hover:text-amber-400 hover:bg-amber-500/10"
                     title="改名"

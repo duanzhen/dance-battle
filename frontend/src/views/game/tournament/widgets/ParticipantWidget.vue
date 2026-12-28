@@ -25,8 +25,14 @@
             :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }"
           >
             <div v-for="(p, idx) in items" :key="itemKey(p, idx)" class="participant-card" :style="cardStyle">
+              <div v-if="p.members?.length > 1" class="flex flex-wrap justify-center gap-1">
+                <template v-for="member in p.members" :key="member.playerId">
+                  <img v-if="member.avatar" :src="member.avatar" class="participant-avatar" :style="{ width: avatarPx, height: avatarPx }" alt="" @error="onAvatarError" />
+                  <span v-else class="participant-avatar participant-avatar-empty" :style="{ width: avatarPx, height: avatarPx }"></span>
+                </template>
+              </div>
               <img
-                v-if="p.avatar"
+                v-else-if="p.avatar"
                 :src="p.avatar"
                 class="participant-avatar"
                 :style="{ width: avatarPx, height: avatarPx }"
@@ -52,7 +58,7 @@
               >
                 {{ p.seedRank ?? '' }}
               </span>
-              <span class="flex-1 min-w-0 truncate text-white" :style="fz(13)">{{ p.name || '待定' }}</span>
+              <span class="flex-1 min-w-0 break-words text-white" :style="fz(13)">{{ p.name || '待定' }}</span>
               <span v-if="showNumber && p.number" class="flex-none font-mono text-white/40" :style="fz(10)">#{{ p.number }}</span>
             </div>
           </div>
@@ -136,6 +142,7 @@
 </template>
 
 <script setup lang="ts">
+import { teamName } from '../../team';
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { Ban } from 'lucide-vue-next';
@@ -240,7 +247,7 @@ const loadData = async () => {
       throw new Error('赛段不存在');
     }
     stageName.value = data.stageName || '';
-    items.value = data.items || [];
+    items.value = (data.items || []).map((p: any) => ({ ...p, name: teamName(p.members, p.name) }));
   } catch (e) {
     console.error('ParticipantWidget 加载失败', e);
     error.value = '加载失败,请检查赛段绑定';
@@ -327,6 +334,6 @@ watch(
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 </style>

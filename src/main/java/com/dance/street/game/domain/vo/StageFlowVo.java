@@ -62,6 +62,7 @@ public class StageFlowVo implements Serializable {
         private String competitorName;
         /** 参赛方首位成员的选手照片 */
         private String avatar;
+        private List<TeamMemberVo> members;
         private Long displaySlotIndex;
         /** 座位类型:PLAYER/BYE/PENDING */
         private String slotKind;

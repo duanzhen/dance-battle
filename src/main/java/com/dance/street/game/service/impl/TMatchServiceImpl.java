@@ -12,6 +12,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import com.dance.street.game.domain.bo.TMatchBo;
 import com.dance.street.game.domain.vo.TMatchVo;
+import com.dance.street.game.domain.vo.TeamMemberVo;
+import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.domain.vo.MatchRoundScoreVo;
 import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchParticipant;
@@ -72,6 +74,7 @@ import org.dromara.common.core.exception.ServiceException;
 @Service
 public class TMatchServiceImpl implements ITMatchService {
 
+    private final StageRosterService rosterService;
     private final TMatchMapper baseMapper;
     private final TMatchParticipantMapper matchParticipantMapper;
     private final TMatchRefereeMapper matchRefereeMapper;
@@ -152,6 +155,9 @@ public class TMatchServiceImpl implements ITMatchService {
             : competitorMapper.selectByIds(competitorIds);
         Map<Long, String> nameById = competitors.stream()
             .collect(Collectors.toMap(TCompetitor::getId, c -> c.getName() == null ? "" : c.getName(), (a, b) -> a));
+        var teams = rosterService.teams(competitorIds);
+        teams.forEach((id, team) -> nameById.computeIfPresent(id, (k, name) ->
+            TeamMemberVo.displayName(team, name)));
         // 号码牌:导播台在海选赛段要按号喊人/对号(与名字同源,不多查一次)
         Map<Long, String> numberById = competitors.stream()
             .collect(Collectors.toMap(TCompetitor::getId, c -> c.getNumber() == null ? "" : c.getNumber(), (a, b) -> a));
@@ -189,6 +195,10 @@ public class TMatchServiceImpl implements ITMatchService {
                 }
             }
             vo.setWinnerName(winnerName);
+            var leftTeam = teams.getOrDefault(vo.getLeftCompetitorId(), List.of());
+            var rightTeam = teams.getOrDefault(vo.getRightCompetitorId(), List.of());
+            vo.setLeftMembers(leftTeam);
+            vo.setRightMembers(rightTeam);
         }
 
         // 逐选手赛制(海选/排名赛):补充上场名单(每名选手一项)与评分明细
@@ -220,16 +230,11 @@ public class TMatchServiceImpl implements ITMatchService {
         }
         Map<Long, TStage> stageById = stageMapper.selectByIds(stageIds).stream()
             .collect(Collectors.toMap(TStage::getId, s -> s, (a, b) -> a));
-        List<TMatchVo> koMatches = matches.stream()
-            .filter(m -> {
-                TStage s = stageById.get(m.getStageId());
-                return s != null && StageModeEnum.KNOCKOUT.getCode().equals(s.getStageMode())
-                    && "STANDARD".equals(m.getMatchMode());
-            })
-            .toList();
-        if (koMatches.isEmpty()) {
-            return;
-        }
+        List<TMatchVo> koMatches = matches.stream().filter(m -> {
+            TStage stage = stageById.get(m.getStageId());
+            return stage != null && StageModeEnum.require(stage.getStageMode()).knockout()
+                && "STANDARD".equals(m.getMatchMode());
+        }).toList();
         List<Long> matchIds = koMatches.stream().map(TMatchVo::getId).filter(Objects::nonNull).toList();
         List<TMatchRound> rounds = matchIds.isEmpty() ? List.of()
             : matchRoundMapper.selectList(Wrappers.<TMatchRound>lambdaQuery()

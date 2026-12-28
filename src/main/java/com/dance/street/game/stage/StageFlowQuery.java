@@ -2,10 +2,8 @@ package com.dance.street.game.stage;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.dance.street.game.domain.TCompetitor;
-import com.dance.street.game.domain.TCompetitorMember;
 import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchParticipant;
-import com.dance.street.game.domain.TPlayer;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TStageRosterEntry;
 import com.dance.street.game.domain.vo.PreBracketVo;
@@ -14,15 +12,13 @@ import com.dance.street.game.stage.knockout.KnockoutStage;
 import com.dance.street.game.common.StageConstants;
 import com.dance.street.game.common.enums.StageModeEnum;
 import com.dance.street.game.mapper.TCompetitorMapper;
-import com.dance.street.game.mapper.TCompetitorMemberMapper;
 import com.dance.street.game.mapper.TMatchMapper;
 import com.dance.street.game.mapper.TMatchParticipantMapper;
-import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.mapper.TStageMapper;
 import com.dance.street.game.roster.StageRosterService;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
-import org.dromara.common.core.utils.StringUtils;
+import com.dance.street.game.domain.vo.TeamMemberVo;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -43,8 +39,6 @@ class StageFlowQuery {
     private final TMatchMapper matchMapper;
     private final TMatchParticipantMapper participantMapper;
     private final TCompetitorMapper competitorMapper;
-    private final TCompetitorMemberMapper competitorMemberMapper;
-    private final TPlayerMapper playerMapper;
     private final StageChain stageChain;
     private final StageRosterService rosterService;
 
@@ -105,36 +99,18 @@ class StageFlowQuery {
         List<Long> compIds = parts.stream()
             .map(TMatchParticipant::getCompetitorId)
             .filter(Objects::nonNull).distinct().toList();
-        Map<Long, String> avatarMap = new HashMap<>();
-        if (!compIds.isEmpty()) {
-            List<TCompetitorMember> members = competitorMemberMapper.selectList(Wrappers.<TCompetitorMember>lambdaQuery()
-                .in(TCompetitorMember::getCompetitorId, compIds));
-            if (!members.isEmpty()) {
-                List<Long> playerIds = members.stream()
-                    .map(TCompetitorMember::getPlayerId).filter(Objects::nonNull).distinct().toList();
-                Map<Long, String> playerAvatar = playerMapper.selectList(Wrappers.<TPlayer>lambdaQuery()
-                        .in(TPlayer::getId, playerIds))
-                    .stream()
-                    .filter(p -> StringUtils.isNotBlank(p.getAvatar()))
-                    .collect(Collectors.toMap(TPlayer::getId, TPlayer::getAvatar, (a, b) -> a));
-                for (TCompetitorMember mem : members) {
-                    String av = playerAvatar.get(mem.getPlayerId());
-                    if (StringUtils.isNotBlank(av)) {
-                        avatarMap.putIfAbsent(mem.getCompetitorId(), av);
-                    }
-                }
-            }
-        }
+        var teams = rosterService.teams(compIds);
         Map<Long, String> compNameById = new HashMap<>();
         if (!compIds.isEmpty()) {
             for (TCompetitor c : competitorMapper.selectByIds(compIds)) {
-                compNameById.put(c.getId(), c.getName());
+                compNameById.put(c.getId(), TeamMemberVo.displayName(teams.get(c.getId()), c.getName()));
             }
         }
         vo.setCurrentMatchParticipants(parts.stream().map(p -> {
             StageFlowVo.StageFlowParticipant sp = new StageFlowVo.StageFlowParticipant();
             sp.setCompetitorId(p.getCompetitorId());
-            sp.setAvatar(avatarMap.get(p.getCompetitorId()));
+            sp.setMembers(teams.get(p.getCompetitorId()));
+            sp.setAvatar(TeamMemberVo.avatarOf(sp.getMembers()));
             sp.setDisplaySlotIndex(p.getDisplaySlotIndex());
             sp.setSlotKind(p.getSlotKind());
             sp.setScoreValue(p.getScoreValue());
@@ -179,7 +155,7 @@ class StageFlowQuery {
         }
 
         StageModeEnum targetMode = StageModeEnum.require(stage.getStageMode());
-        boolean targetKnockout = targetMode == StageModeEnum.KNOCKOUT;
+        boolean targetKnockout = targetMode.knockout();
         boolean targetArena = targetMode == StageModeEnum.ARENA;
         if (!targetKnockout && !targetArena) {
             vo.setStatus("UNSUPPORTED");
@@ -245,6 +221,8 @@ class StageFlowQuery {
         for (PreBracketVo.PreSeed s : seedArr) {
             if (s != null) seeds.add(s);
         }
+        var lineups = rosterService.teams(sourceCompetitorIds);
+        seeds.forEach(seed -> seed.setMembers(lineups.get(seed.getSourceCompetitorId())));
         vo.setSeededCompetitors(seeds);
         vo.setStatus("PREVIEW");
         if (targetArena) {

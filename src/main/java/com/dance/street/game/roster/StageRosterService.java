@@ -7,6 +7,7 @@ import com.dance.street.game.domain.TCompetitorMember;
 import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchParticipant;
 import com.dance.street.game.domain.TPlayer;
+import com.dance.street.game.domain.vo.TeamMemberVo;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.TStageRosterEntry;
 import com.dance.street.game.domain.TStageRosterGroup;
@@ -120,7 +121,7 @@ public class StageRosterService {
         }
         int plan = target.getTeamCountStart() != null && target.getTeamCountStart() > 0
             ? target.getTeamCountStart().intValue() : 0;
-        Set<String> existingPlayerKeys = memberPlayerKeys(existing);
+        Set<String> existingPlayerKeys = new HashSet<>(memberPlayerKeys(existing));
         Map<Long, TCompetitor> existingBySource = new HashMap<>();
         for (TCompetitor c : existing) {
             if (c.getSourceCompetitorId() != null) {
@@ -189,9 +190,8 @@ public class StageRosterService {
                 }
             }
             if (overlap) {
-                log.warn("赛段[{}]装配项与目标赛段已有选手重复,跳过: {}",
-                    targetStageId, row.guest ? row.guestName : row.source.getName());
-                continue;
+                throw new ServiceException("「{}」有成员已在其他席位，请调整名单后再确认",
+                    row.guest ? row.guestName : row.source.getName());
             }
             if (plan > 0 && existing.size() + created >= plan) {
                 throw new ServiceException("名单装配超出赛段计划 {} 人,请先调整来源组或人工调整后再确认", plan);
@@ -201,6 +201,7 @@ public class StageRosterService {
             } else {
                 created += copyIntoStage(target, row.source, occupiedSeeds, playersOfRow, row.seedRank);
             }
+            playersOfRow.stream().filter(Objects::nonNull).map(String::valueOf).forEach(existingPlayerKeys::add);
         }
         if (created > 0 || !players.isEmpty()) {
             TStage upd = new TStage();
@@ -265,7 +266,7 @@ public class StageRosterService {
         created.setFromRoster(1L);
         created.setEntryTag(OutcomeStatusEnum.ADVANCE.getCode().equals(source.getOutcomeStatus())
             ? RosterConstants.ENTRY_ADVANCE : RosterConstants.ENTRY_REVIVE);
-        created.setType(source.getType());
+        created.setType(players != null && players.size() > 1 ? 1L : source.getType());
         created.setName(source.getName());
         created.setSeedRank(seed);
         created.setOutcomeStatus(OutcomeStatusEnum.PENDING.getCode());
@@ -368,7 +369,23 @@ public class StageRosterService {
             .collect(Collectors.toSet());
     }
 
-    /** 参赛方 → 关联选手列表(装配时把成员行一起带过去) */
+    /** 按参赛席位批量读取队员，保留成员加入顺序。 */
+    public Map<Long, List<TeamMemberVo>> teams(Collection<Long> ids) {
+        Map<Long, List<TeamMemberVo>> result = new HashMap<>();
+        if (ids.isEmpty()) return result;
+        List<TCompetitorMember> links = competitorMemberMapper.selectList(Wrappers.<TCompetitorMember>lambdaQuery()
+            .in(TCompetitorMember::getCompetitorId, ids).orderByAsc(TCompetitorMember::getId));
+        if (links.isEmpty()) return result;
+        Map<Long, TPlayer> players = playerMapper.selectByIds(links.stream().map(TCompetitorMember::getPlayerId)
+            .distinct().toList()).stream().collect(Collectors.toMap(TPlayer::getId, p -> p));
+        for (TCompetitorMember link : links) {
+            TPlayer p = players.get(link.getPlayerId());
+            if (p != null) result.computeIfAbsent(link.getCompetitorId(), k -> new ArrayList<>())
+                .add(new TeamMemberVo(p.getId().toString(), p.getName(), p.getAvatar()));
+        }
+        return result;
+    }
+
     public Map<Long, List<Long>> memberPlayersOf(List<TCompetitor> competitors) {
         if (competitors.isEmpty()) {
             return Map.of();
@@ -405,8 +422,7 @@ public class StageRosterService {
                 .eq(TCompetitor::getStageId, stageId)
                 .orderByAsc(TCompetitor::getSeedRank)
                 .orderByAsc(TCompetitor::getId));
-            Map<Long, String> avatars = avatarMapOf(comps.stream()
-                .map(TCompetitor::getId).filter(Objects::nonNull).toList());
+            var lineups = teams(comps.stream().map(TCompetitor::getId).toList());
             int seated = 0;
             for (TCompetitor c : comps) {
                 if (OutcomeStatusEnum.WITHDRAWN.getCode().equals(c.getOutcomeStatus())) {
@@ -414,6 +430,7 @@ public class StageRosterService {
                 }
                 StageParticipantsVo.Participant p = new StageParticipantsVo.Participant();
                 p.setName(c.getName());
+                p.setMembers(lineups.get(c.getId()));
                 p.setNumber(c.getNumber());
                 p.setType(c.getType());
                 p.setSeedRank(c.getSeedRank());
@@ -422,7 +439,7 @@ public class StageRosterService {
                 p.setRefType(c.getSourceCompetitorId() != null ? "SOURCE" : "GUEST");
                 p.setSourceStageId(c.getSourceStageId());
                 p.setOutcomeStatus(c.getOutcomeStatus());
-                p.setAvatar(avatars.get(c.getId()));
+                p.setAvatar(TeamMemberVo.avatarOf(p.getMembers()));
                 vo.getItems().add(p);
                 if (c.getSeedRank() != null) {
                     seated++;
@@ -443,7 +460,7 @@ public class StageRosterService {
         Map<Long, TCompetitor> sourceById = sourceIds.isEmpty() ? Map.of()
             : competitorMapper.selectByIds(sourceIds).stream()
                 .collect(Collectors.toMap(TCompetitor::getId, c -> c, (a, b) -> a));
-        Map<Long, String> avatars = avatarMapOf(sourceIds);
+        var lineups = teams(sourceIds);
         List<StageParticipantsVo.Participant> seatedItems = new ArrayList<>();
         List<StageParticipantsVo.Participant> holdingItems = new ArrayList<>();
         for (TStageRosterEntry e : entries) {
@@ -464,11 +481,12 @@ public class StageRosterService {
                 p.setAvatar(playerAvatar(e.getPlayerId()));
             } else {
                 p.setName(src == null ? null : src.getName());
+                p.setMembers(lineups.get(e.getSourceCompetitorId()));
                 p.setNumber(src == null ? null : src.getNumber());
                 p.setType(src == null ? null : src.getType());
                 p.setSourceStageId(e.getSourceStageId());
                 p.setOutcomeStatus(src == null ? null : src.getOutcomeStatus());
-                p.setAvatar(e.getSourceCompetitorId() == null ? null : avatars.get(e.getSourceCompetitorId()));
+                p.setAvatar(TeamMemberVo.avatarOf(p.getMembers()));
             }
             if (p.getHolding()) {
                 holdingItems.add(p);
@@ -483,38 +501,6 @@ public class StageRosterService {
         vo.setSeatedCount(seatedItems.size());
         vo.setHoldingCount(holdingItems.size());
         return vo;
-    }
-
-    /** 参赛方头像表:competitor → member → player.avatar(与赛段总览/对阵同一口径) */
-    private Map<Long, String> avatarMapOf(Collection<Long> competitorIds) {
-        Map<Long, String> out = new HashMap<>();
-        if (competitorIds == null || competitorIds.isEmpty()) {
-            return out;
-        }
-        List<TCompetitorMember> members = competitorMemberMapper.selectList(
-            Wrappers.<TCompetitorMember>lambdaQuery()
-                .in(TCompetitorMember::getCompetitorId, competitorIds));
-        if (members.isEmpty()) {
-            return out;
-        }
-        List<Long> playerIds = members.stream().map(TCompetitorMember::getPlayerId)
-            .filter(Objects::nonNull).distinct().toList();
-        Map<Long, String> avatarByPlayer = new HashMap<>();
-        if (!playerIds.isEmpty()) {
-            playerMapper.selectList(Wrappers.<TPlayer>lambdaQuery().in(TPlayer::getId, playerIds))
-                .forEach(pl -> {
-                    if (pl.getAvatar() != null && !pl.getAvatar().isBlank()) {
-                        avatarByPlayer.put(pl.getId(), pl.getAvatar());
-                    }
-                });
-        }
-        for (TCompetitorMember m : members) {
-            String av = m.getPlayerId() == null ? null : avatarByPlayer.get(m.getPlayerId());
-            if (av != null && m.getCompetitorId() != null) {
-                out.putIfAbsent(m.getCompetitorId(), av);
-            }
-        }
-        return out;
     }
 
     /** 单个选手头像(外卡行没有参赛方,只能按 playerId 取) */
@@ -548,6 +534,7 @@ public class StageRosterService {
                 .eq(TCompetitor::getStageId, stageId)
                 .orderByAsc(TCompetitor::getSeedRank)
                 .orderByAsc(TCompetitor::getId));
+            var lineups = teams(snapshot.stream().map(TCompetitor::getId).toList());
             for (TCompetitor c : snapshot) {
                 if (OutcomeStatusEnum.WITHDRAWN.getCode().equals(c.getOutcomeStatus())) {
                     continue;
@@ -557,7 +544,8 @@ public class StageRosterService {
                 item.setEntryTag(c.getEntryTag());
                 // 已确认的名单是快照:整单只读(与前端 rosterSealed 一致)
                 item.setAdjustable(false);
-                item.setName(c.getName());
+                item.setMembers(lineups.get(c.getId()));
+                item.setName(TeamMemberVo.displayName(item.getMembers(), c.getName()));
                 item.setType(c.getType());
                 item.setNumber(c.getNumber());
                 item.setOutcomeStatus(c.getOutcomeStatus());
@@ -592,6 +580,7 @@ public class StageRosterService {
         Map<Long, TCompetitor> sourceById = sourceIds.isEmpty() ? Map.of()
             : competitorMapper.selectByIds(sourceIds).stream()
                 .collect(Collectors.toMap(TCompetitor::getId, c -> c, (a, b) -> a));
+        var lineups = teams(sourceIds);
         long playerCount = 0;
         for (TStageRosterEntry e : entries) {
             if (!StageConstants.SLOT_PLAYER.equals(e.getSlotKind())) {
@@ -620,7 +609,8 @@ public class StageRosterService {
                 item.setSourceStageId(e.getSourceStageId());
                 item.setSourceGroupId(e.getSourceGroupId());
                 item.setSourceSlot(e.getSourceSlot());
-                item.setName(src == null ? null : src.getName());
+                item.setMembers(lineups.get(e.getSourceCompetitorId()));
+                item.setName(TeamMemberVo.displayName(item.getMembers(), src == null ? null : src.getName()));
                 item.setType(src == null ? null : src.getType());
                 item.setNumber(src == null ? null : src.getNumber());
                 item.setOutcomeStatus(src == null ? null : src.getOutcomeStatus());
@@ -684,7 +674,11 @@ public class StageRosterService {
     }
 
     public RosterCandidatesVo candidates(Long stageId) {
-        return groups.candidates(stageId);
+        var result = groups.candidates(stageId);
+        var candidates = result.getGroups().stream().flatMap(g -> g.getCompetitors().stream()).toList();
+        var lineups = teams(candidates.stream().map(TCompetitorVo::getId).distinct().toList());
+        candidates.forEach(c -> c.setName(TeamMemberVo.displayName(lineups.get(c.getId()), c.getName())));
+        return result;
     }
 
     public boolean isRosterReady(Long targetStageId) {

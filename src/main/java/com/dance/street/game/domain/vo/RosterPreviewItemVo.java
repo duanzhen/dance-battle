@@ -44,6 +44,7 @@ public class RosterPreviewItemVo implements Serializable {
     private Long playerId;
 
     private String name;
+    private java.util.List<TeamMemberVo> members;
 
     private Long type;
 

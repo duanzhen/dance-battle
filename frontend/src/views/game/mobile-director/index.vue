@@ -581,7 +581,7 @@
                       <path d="M5 21h14" />
                     </svg>
                   </div>
-                  <div class="text-xs font-bold truncate" :class="match.leftWin ? 'text-amber-400' : 'text-neutral-300'">
+                  <div class="text-xs font-bold break-words" :class="match.leftWin ? 'text-amber-400' : 'text-neutral-300'">
                     {{ match.leftName || slotText(match.leftSlotKind) }}
                   </div>
                 </div>
@@ -605,7 +605,7 @@
                       <path d="M5 21h14" />
                     </svg>
                   </div>
-                  <div class="text-xs font-bold truncate" :class="match.rightWin ? 'text-amber-400' : 'text-neutral-300'">
+                  <div class="text-xs font-bold break-words" :class="match.rightWin ? 'text-amber-400' : 'text-neutral-300'">
                     {{ match.rightName || slotText(match.rightSlotKind) }}
                   </div>
                 </div>
@@ -1203,6 +1203,8 @@ interface Stage {
   ruleConfig?: string;
 }
 
+import { teamName } from '../team';
+
 interface MatchInfo {
   id: string;
   name: string;
@@ -1592,8 +1594,8 @@ const loadMatchesForStage = async (stageId: string) => {
         name: m.name || `场次 #${m.id}`,
         status: m.status || 'PENDING',
         matchType: m.matchType || 'NORMAL',
-        leftName: m.leftName || m.teamA || '',
-        rightName: m.rightName || m.teamB || '',
+        leftName: teamName(m.leftMembers, m.leftName || m.teamA || ''),
+        rightName: teamName(m.rightMembers, m.rightName || m.teamB || ''),
         leftCompetitorId: m.leftCompetitorId ?? null,
         rightCompetitorId: m.rightCompetitorId ?? null,
         // 座位类型必须带过来:BYE=轮空 / PENDING=待定(等上游出人),否则空位一律被当成待定

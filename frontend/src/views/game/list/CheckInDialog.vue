@@ -217,7 +217,7 @@
             <div class="flex-1 min-w-0">
               <div v-if="slot.competitor" class="text-sm text-white truncate">
                 {{ slotLabel(slot.competitor) }}
-                <span v-if="maxMembers > 1" class="text-amber-400">{{ slot.competitor.playerList?.length || 0 }}/{{ maxMembers }}</span>
+                <span class="text-amber-400">{{ slot.competitor.playerList?.length || 0 }}人</span>
               </div>
               <div v-else class="text-sm text-neutral-500">空闲</div>
             </div>
@@ -359,7 +359,6 @@ const currentCircleMatchId = ref<string | number | null>(null);
 // 参赛方 -> 所在圈场次ID(编辑回显用)
 const competitorMatchMap = ref<Record<string, string | number>>({});
 const circleConfigCount = ref(1);
-const maxMembers = ref(1);
 const slotLabel = (c: CompetitorVO) => c.playerList?.map(p => p.name).join(' · ') || c.name;
 const stageMode = ref('');
 const stageStatus = ref('');
@@ -381,7 +380,6 @@ const loadCircleInfo = async () => {
   try {
     const stageRes = await getStage(props.stageId);
     const stage = stageRes.data || (stageRes as any).data;
-    maxMembers.value = Number(stage?.members || 1);
     const mode = stage?.stageMode;
     if (!mode || (mode !== 'AUDITION' && mode !== 'RANK')) {
       return;
@@ -644,10 +642,6 @@ const handleSelectSlot = (slot: { number: number; competitor: CompetitorVO | nul
     return;
   }
   if (!editing.value && slot.competitor) {
-    if ((slot.competitor.playerList?.length || 0) >= maxMembers.value) {
-      ElMessage.warning('该号码已满，请选择其他号码');
-      return;
-    }
     // 点击占用号码表示 JOIN 已有参赛单位，沿用该单位现有圈位。
     deferCircle.value = false;
     selectedMatchId.value = null;

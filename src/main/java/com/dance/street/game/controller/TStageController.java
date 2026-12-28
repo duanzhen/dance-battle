@@ -111,7 +111,6 @@ public class TStageController extends BaseController {
         config.setTournamentId(bo.getTournamentId());
         config.setName(bo.getName());
         config.setStageMode(bo.getStageMode());
-        config.setMembers(bo.getMembers());
         config.setVisualColIndex(bo.getVisualColIndex());
         config.setRuleConfig(bo.getRuleConfig());
         config.setStatus(bo.getStatus());

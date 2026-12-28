@@ -103,7 +103,6 @@ export type StageConfig = KnockoutConfig | AuditionConfig | ArenaConfig | Rankin
 
 // 赛段数据接口
 export interface StageData {
-  members?: number;
   id: number | string;
   name: string;
   stageMode: StageMode;

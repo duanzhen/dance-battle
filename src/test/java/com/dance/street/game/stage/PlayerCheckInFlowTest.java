@@ -275,18 +275,15 @@ class PlayerCheckInFlowTest {
         CheckInBo join = checkInBo(second, "JOIN", null, null);
         join.setCompetitorId(competitorId);
 
-        // 个人赛段(members=1)默认不允许再拉人进同一参赛单位
-        RuntimeException full = assertThrows(RuntimeException.class, () -> playerService.checkIn(join));
-        assertTrue(full.getMessage().contains("最大人数限制"), "实际: " + full.getMessage());
-
-        // 队伍赛段(members=2)才允许加入
-        TStage memberUpd = new TStage();
-        memberUpd.setId(stage.getId());
-        memberUpd.setMembers(2L);
-        stageMapper.updateById(memberUpd);
         TPlayerVo vo = playerService.checkIn(join);
         assertEquals(competitorId, vo.getCompetitorId(), "应加入到已有参赛单位");
         assertEquals(2, competitorMemberMapper.selectCount(Wrappers.<TCompetitorMember>lambdaQuery()
+            .eq(TCompetitorMember::getCompetitorId, competitorId)));
+
+        CheckInBo extra = checkInBo(newPlayer(tid, "队员三"), "JOIN", null, null);
+        extra.setCompetitorId(competitorId);
+        assertEquals(competitorId, playerService.checkIn(extra).getCompetitorId());
+        assertEquals(3, competitorMemberMapper.selectCount(Wrappers.<TCompetitorMember>lambdaQuery()
             .eq(TCompetitorMember::getCompetitorId, competitorId)));
 
         // 参赛单位不属于首个赛段 → 拒绝

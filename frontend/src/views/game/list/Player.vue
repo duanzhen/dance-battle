@@ -736,17 +736,6 @@ const handleBulkCheckIn = async () => {
   bulkCheckingIn.value = true;
   try {
     const stage = ((await getStage(firstStageId.value)).data ?? {}) as any;
-    const teamSize = Math.max(1, Number(stage.members || 1));
-    if (teamSize > 1) {
-      try {
-        await ElMessageBox.confirm(
-          `测试签到将按当前名单顺序，每 ${teamSize} 人共用一个号码，最后不足一队也会保留。已有队伍不变。`,
-          '确认批量组队', { confirmButtonText: '按顺序组队', cancelButtonText: '取消' }
-        );
-      } catch {
-        return;
-      }
-    }
     // 只有海选需要分圈落位;排名赛不分圈(整段一场,后端自动挂人)
     const needCircle = stage.stageMode === 'AUDITION';
     let circles: any[] = [];
@@ -769,33 +758,19 @@ const handleBulkCheckIn = async () => {
     // 号码接在现有最大数字之后:重号会让海选结算的并列名次失去区分度
     let nextNumber = maxCompetitorNumber() + 1;
     let ok = 0;
-    let teamId: string | number | undefined;
-    let teamCount = 0;
     const failures: string[] = [];
     for (let i = 0; i < targets.length; i++) {
       const player = targets[i];
-      if (i % teamSize === 0) {
-        teamId = undefined;
-        if (i > 0) nextNumber++;
-      } else if (!teamId) {
-        failures.push(`${player.name || player.id}：本组首位选手未成功建队`);
-        continue;
-      }
       const body: any = {
         playerId: player.id,
-        checkInType: teamId ? 'JOIN' : 'CREATE',
-        competitorId: teamId,
-        competitorNumber: String(nextNumber)
+        checkInType: 'CREATE',
+        competitorNumber: String(nextNumber++)
       };
-      if (needCircle && !teamId) {
-        body.matchId = circles[teamCount % circles.length].id;
+      if (needCircle) {
+        body.matchId = circles[i % circles.length].id;
       }
       try {
-        const response: any = await checkInPlayer(body);
-        if (i % teamSize === 0) {
-          teamCount++;
-          if (teamSize > 1) teamId = response.data?.competitorId;
-        }
+        await checkInPlayer(body);
         ok++;
       } catch (e: any) {
         failures.push(`${player.name || player.id}: ${e?.msg || e?.message || '失败'}`);

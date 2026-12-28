@@ -438,14 +438,6 @@ public class TPlayerServiceImpl implements ITPlayerService {
                 throw new RuntimeException("只能加入首个赛段的参赛单位");
             }
 
-            // 检查是否达到最大人数
-            Long currentMemberCount = getCompetitorMemberCount(competitorId);
-            Long maxMembers = firstStage.getMembers();
-
-            if (maxMembers != null && currentMemberCount >= maxMembers) {
-                throw new RuntimeException("该参赛单位已达到最大人数限制");
-            }
-
             int checkInNumber = firstStageNumberService.parseEntryNumber(
                 numberStage, competitorVo.getNumber());
             firstStageNumberService.validateAvailable(numberStage, checkInNumber, competitorId);
@@ -622,18 +614,6 @@ public class TPlayerServiceImpl implements ITPlayerService {
             .set(TPlayer::getCheckInNumber, null));
         tournamentEventNotifier.notify(player.getTournamentId(), firstStage.getId(), null, "competitor");
         log.info("选手[{}]已解除签到(参赛单位[{}])", playerId, competitor.getId());
-    }
-
-    /**
-     * 获取参赛单位当前成员数量
-     *
-     * @param competitorId 参赛单位ID
-     * @return 成员数量
-     */
-    private Long getCompetitorMemberCount(Long competitorId) {
-        LambdaQueryWrapper<TCompetitorMember> lqw = Wrappers.lambdaQuery();
-        lqw.eq(TCompetitorMember::getCompetitorId, competitorId);
-        return competitorMemberMapper.selectCount(lqw);
     }
 
     /**

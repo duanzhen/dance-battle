@@ -1,7 +1,6 @@
 import { RosterVO } from './rosterTypes';
 
 export interface StageVO {
-  members?: number;
   /**
    *
    */
@@ -95,7 +94,6 @@ export interface StageVO {
 }
 
 export interface StageForm extends BaseEntity {
-  members?: number;
   /**
    *
    */
@@ -249,7 +247,6 @@ export interface StageQuery extends PageQuery {
 export interface StageConfigForm {
   name?: string;
   stageMode?: string;
-  members?: number;
   visualColIndex?: number;
   ruleConfig?: string;
   status?: string;

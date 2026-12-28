@@ -114,7 +114,6 @@ class KnockoutStateFlowTest {
         bo.setName(name);
         bo.setStageMode("KNOCKOUT");
         bo.setAfterStageId(after);
-        bo.setMembers(2L);
         bo.setStatus(StageConstants.STAGE_DRAFT);
         bo.setTeamCountStart((long) teams);
         bo.setTeamCountEnd((long) advance);
@@ -407,7 +406,6 @@ class KnockoutStateFlowTest {
             Long team = checkIn(tid, i, null);
             assertEquals(team, checkIn(tid, i, team));
             assertEquals(1L, competitorMapper.selectById(team).getType());
-            assertThrows(RuntimeException.class, () -> checkIn(tid, 1, team));
         }
         stageService.startStage(stage);
         assertEquals(2, matchesOf(stage).size());

@@ -334,7 +334,6 @@ public class StageService {
         patch.setId(bo.getId());
         patch.setName(bo.getName());
         patch.setStageMode(bo.getStageMode());
-        patch.setMembers(bo.getMembers());
         patch.setVisualColIndex(bo.getVisualColIndex());
         patch.setRuleConfig(bo.getRuleConfig());
         patch.setStatus(bo.getStatus());
@@ -362,7 +361,6 @@ public class StageService {
             && !onlyResultPublishConfigChanged(oldStage.getRuleConfig(), patch.getRuleConfig());
         if (!StageConstants.STAGE_DRAFT.equals(oldStage.getStatus())
             && (changed(oldStage.getStageMode(), patch.getStageMode())
-            || changed(oldStage.getMembers(), patch.getMembers())
             || changed(oldStage.getTeamCountStart(), patch.getTeamCountStart())
             || changed(oldStage.getTeamCountEnd(), patch.getTeamCountEnd())
             || ruleConfigChanged)) {
@@ -394,17 +392,6 @@ public class StageService {
     }
 
     private void normalizeAndValidateConfig(TStage patch, TStage oldStage, StageModeEnum mode, AbstractStage impl) {
-        if (patch.getMembers() != null && patch.getMembers() < 1) {
-            throw new ServiceException("每队签到人数上限至少为 1");
-        }
-        if (oldStage != null && patch.getMembers() != null && changed(oldStage.getMembers(), patch.getMembers())
-            && stageChain.isEntry(oldStage)) {
-            List<TCompetitor> registered = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
-                .eq(TCompetitor::getStageId, oldStage.getId()));
-            if (rosterService.memberPlayersOf(registered).values().stream().anyMatch(ids -> ids.size() > patch.getMembers())) {
-                throw new ServiceException("已有队伍超过设置的人数上限，请先调整签到名单");
-            }
-        }
         Long start = patch.getTeamCountStart() != null
             ? patch.getTeamCountStart() : (oldStage == null ? null : oldStage.getTeamCountStart());
         Long end = patch.getTeamCountEnd() != null

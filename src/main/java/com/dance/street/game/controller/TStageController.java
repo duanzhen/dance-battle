@@ -16,32 +16,26 @@ import org.dromara.common.core.domain.R;
 import org.dromara.common.core.validate.AddGroup;
 import org.dromara.common.core.validate.EditGroup;
 import org.dromara.common.log.enums.BusinessType;
+import com.dance.street.game.auth.ApiAuth;
+import com.dance.street.game.auth.AuthMode;
+import com.dance.street.game.auth.DirectorScopeGuard;
 import com.dance.street.game.excel.ExcelUtil;
 import com.dance.street.game.domain.vo.TStageVo;
-import com.dance.street.game.domain.vo.ArenaOverviewVo;
-import com.dance.street.game.domain.vo.AuditionResultVo;
 import com.dance.street.game.domain.vo.StageFlowVo;
 import com.dance.street.game.domain.vo.PreBracketVo;
-import com.dance.street.game.domain.vo.RankDetailVo;
-import com.dance.street.game.domain.vo.RankResultVo;
 import com.dance.street.game.domain.vo.StageCompleteVo;
-import com.dance.street.game.domain.vo.StageCircleLabelsVo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TStageConfigBo;
-import com.dance.street.game.domain.bo.AssignCircleBo;
-import com.dance.street.game.domain.bo.AssignCircleBatchBo;
 import com.dance.street.game.domain.bo.GenerateMatchesBo;
 import com.dance.street.game.domain.bo.InitializeStageBo;
 import com.dance.street.game.domain.bo.SeedOrderBo;
-import com.dance.street.game.stage.arena.ArenaStage;
 import com.dance.street.game.stage.audition.AuditionStage;
-import com.dance.street.game.stage.rank.RankStage;
-import com.dance.street.game.stage.StageCheckInService;
 import com.dance.street.game.stage.StageService;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 
 /**
- * 赛段流程管理端接口。
+ * 赛段通用接口(黑盒外部标准生命周期与赛段链 CRUD;管理端 / 导播台 / 大屏按 @ApiAuth 共享)。
+ * 各赛制专用接口位于 {@code com.dance.street.game.controller.stage} 包。
  */
 @Validated
 @RequiredArgsConstructor
@@ -51,13 +45,13 @@ public class TStageController extends BaseController {
 
     private final StageService stageService;
     private final AuditionStage auditionStage;
-    private final RankStage rankStage;
-    private final ArenaStage arenaStage;
-    private final StageCheckInService checkInService;
+    private final DirectorScopeGuard directorScopeGuard;
 
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY, AuthMode.PUBLIC})
     @SaCheckPermission("game:stage:list")
     @GetMapping("/list")
     public TableDataInfo<TStageVo> list(TStageBo bo, PageQuery pageQuery) {
+        directorScopeGuard.assertTournament(bo.getTournamentId());
         TableDataInfo<TStageVo> page = stageService.queryPageList(bo, pageQuery);
         List<TStageVo> stages = page.getData();
         if (bo.getTournamentId() != null && stages != null && !stages.isEmpty()) {
@@ -74,16 +68,12 @@ public class TStageController extends BaseController {
         ExcelUtil.exportExcel(list, "赛段流程", TStageVo.class, response);
     }
 
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY, AuthMode.PUBLIC})
     @SaCheckPermission("game:stage:query")
     @GetMapping("/{id}")
     public R<TStageVo> getInfo(@NotNull(message = "主键不能为空") @PathVariable Long id) {
+        directorScopeGuard.assertStageInTournament(id);
         return R.ok(stageService.queryById(id));
-    }
-
-    @SaCheckPermission("game:stage:query")
-    @GetMapping("/{id}/circle-labels")
-    public R<StageCircleLabelsVo> circleLabels(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
-        return R.ok(auditionStage.labels(id));
     }
 
     @SaCheckPermission("game:stage:add")
@@ -145,16 +135,20 @@ public class TStageController extends BaseController {
         return R.ok(stageService.getFirstStageByTournamentId(tournamentId));
     }
 
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY, AuthMode.PUBLIC})
     @SaCheckPermission("game:stage:query")
     @GetMapping("/flow/{tournamentId}")
     public R<StageFlowVo> flow(@NotNull(message = "比赛ID不能为空") @PathVariable Long tournamentId,
                                @RequestParam(value = "stageId", required = false) Long stageId) {
+        directorScopeGuard.assertTournament(tournamentId);
         return R.ok(stageService.getFlowByTournamentId(tournamentId, stageId));
     }
 
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY, AuthMode.PUBLIC})
     @SaCheckPermission("game:stage:query")
     @GetMapping("/prebracket/{stageId}")
     public R<PreBracketVo> prebracket(@NotNull(message = "赛段ID不能为空") @PathVariable Long stageId) {
+        directorScopeGuard.assertStageInTournament(stageId);
         return R.ok(stageService.getPreBracket(stageId));
     }
 
@@ -176,102 +170,36 @@ public class TStageController extends BaseController {
         return R.ok();
     }
 
-    @SaCheckPermission("game:stage:edit")
-    @Log(title = "确保海选圈场次", businessType = BusinessType.UPDATE)
-    @RepeatSubmit()
-    @PostMapping("/{id}/ensure-circle-slots")
-    public R<Void> ensureCircleSlots(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
-        auditionStage.ensureCircles(id);
-        return R.ok();
-    }
-
-    @SaCheckPermission("game:stage:edit")
-    @Log(title = "擂台赛选手弃权", businessType = BusinessType.UPDATE)
-    @RepeatSubmit()
-    @PostMapping("/{id}/competitor/{competitorId}/withdraw")
-    public R<Void> withdrawCompetitor(@NotNull(message = "赛段ID不能为空") @PathVariable Long id,
-                                      @NotNull(message = "参赛选手ID不能为空") @PathVariable Long competitorId) {
-        arenaStage.withdrawArenaCompetitor(id, competitorId);
-        return R.ok();
-    }
-
-    @SaCheckPermission("game:stage:edit")
-    @Log(title = "参赛方落圈", businessType = BusinessType.UPDATE)
-    @RepeatSubmit()
-    @PostMapping("/{id}/competitor/{competitorId}/circle")
-    public R<Void> assignCompetitorCircle(@NotNull(message = "赛段ID不能为空") @PathVariable Long id,
-                                          @NotNull(message = "参赛选手ID不能为空") @PathVariable Long competitorId,
-                                          @RequestBody(required = false) AssignCircleBo bo) {
-        checkInService.appendStageCompetitor(id, competitorId,
-            bo == null ? null : bo.getMatchId(),
-            bo == null ? null : bo.getZoneIndex());
-        return R.ok();
-    }
-
-    @SaCheckPermission("game:stage:edit")
-    @Log(title = "参赛方批量分圈", businessType = BusinessType.UPDATE)
-    @RepeatSubmit()
-    @PostMapping("/{id}/circle-assignments")
-    public R<Void> assignCompetitorCircles(@NotNull(message = "赛段ID不能为空") @PathVariable Long id,
-                                           @Validated @RequestBody AssignCircleBatchBo bo) {
-        checkInService.assignStageCompetitorsToCircle(id, bo.getCompetitorIds(),
-            bo.getMatchId(), bo.getZoneIndex());
-        return R.ok();
-    }
-
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY})
     @SaCheckPermission("game:stage:edit")
     @Log(title = "开始赛段", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
     @PutMapping("/{id}/start")
     public R<Void> start(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
+        directorScopeGuard.assertStageInTournament(id);
         stageService.startStage(id);
         return R.ok();
     }
 
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY})
     @SaCheckPermission("game:stage:edit")
     @Log(title = "完成赛段", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
     @PutMapping("/{id}/complete")
     public R<StageCompleteVo> complete(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
+        directorScopeGuard.assertStageInTournament(id);
         return R.ok(stageService.completeStage(id));
     }
 
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY})
     @SaCheckPermission("game:stage:edit")
     @Log(title = "重置赛段草稿", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
     @PostMapping("/{id}/reset-to-draft")
     public R<Void> resetToDraft(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
+        directorScopeGuard.assertStageInTournament(id);
         stageService.resetStageToDraft(id);
         return R.ok();
-    }
-
-    @SaCheckPermission("game:stage:edit")
-    @Log(title = "擂台赛下一场", businessType = BusinessType.UPDATE)
-    @RepeatSubmit()
-    @PostMapping("/{id}/arena-next")
-    public R<Void> arenaNext(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
-        arenaStage.startNextArenaMatch(id);
-        return R.ok();
-    }
-
-    @SaCheckPermission("game:stage:query")
-    @GetMapping("/{id}/arena-overview")
-    public R<ArenaOverviewVo> arenaOverview(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
-        return R.ok(arenaStage.getArenaOverview(id));
-    }
-
-    @SaCheckPermission("game:stage:query")
-    @Log(title = "导出海选结果", businessType = BusinessType.EXPORT)
-    @GetMapping("/{id}/export-audition-result")
-    public void exportAuditionResult(@NotNull(message = "赛段ID不能为空") @PathVariable Long id,
-                                     HttpServletResponse response) {
-        auditionStage.exportAuditionResult(id, response);
-    }
-
-    @SaCheckPermission("game:stage:list")
-    @GetMapping("/{id}/audition-result")
-    public R<AuditionResultVo> auditionResult(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
-        return R.ok(auditionStage.queryAuditionResult(id));
     }
 
     @SaCheckPermission("game:stage:edit")
@@ -282,34 +210,5 @@ public class TStageController extends BaseController {
                                    @Validated @RequestBody SeedOrderBo bo) {
         bo.setStageId(stageId);
         return R.ok(stageService.setSeedOrder(bo));
-    }
-
-    @SaCheckPermission("game:stage:edit")
-    @Log(title = "同分晋级调整", businessType = BusinessType.UPDATE)
-    @RepeatSubmit()
-    @PostMapping("/{stageId}/adjust-advancement")
-    public R<Integer> adjustAdvancement(@NotNull(message = "赛段ID不能为空") @PathVariable Long stageId,
-                                        @RequestBody List<Long> competitorIds) {
-        return R.ok(rankStage.adjustAdvancement(stageId, competitorIds));
-    }
-
-    @SaCheckPermission("game:stage:query")
-    @GetMapping("/{id}/rank-detail")
-    public R<RankDetailVo> rankDetail(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
-        return R.ok(rankStage.getRankDetail(id));
-    }
-
-    @SaCheckPermission("game:stage:query")
-    @GetMapping("/{id}/rank-result")
-    public R<RankResultVo> rankResult(@NotNull(message = "赛段ID不能为空") @PathVariable Long id) {
-        return R.ok(rankStage.queryRankResult(id));
-    }
-
-    @SaCheckPermission("game:stage:query")
-    @Log(title = "导出排名赛原始数据", businessType = BusinessType.EXPORT)
-    @GetMapping("/{id}/export-rank-result")
-    public void exportRankResult(@NotNull(message = "赛段ID不能为空") @PathVariable Long id,
-                                 HttpServletResponse response) {
-        rankStage.exportRankResult(id, response);
     }
 }

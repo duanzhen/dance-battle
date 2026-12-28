@@ -6,6 +6,8 @@ import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.common.sse.core.SseEmitterManager;
 import org.dromara.common.sse.core.TournamentSseEmitterManager;
+import com.dance.street.game.auth.ApiAuth;
+import com.dance.street.game.auth.AuthMode;
 import com.dance.street.game.interceptor.DirectorAuthInterceptor;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -39,6 +41,7 @@ public class SseController implements DisposableBean {
     /**
      * 建立 SSE 连接
      */
+    @ApiAuth(AuthMode.PUBLIC)
     @GetMapping(value = "${sse.path}", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter connect() {
         if (!StpUtil.isLogin()) {
@@ -61,14 +64,14 @@ public class SseController implements DisposableBean {
         return R.ok();
     }
 
-    @SaIgnore
+    @ApiAuth(AuthMode.DIRECTOR_KEY)
     @GetMapping(value = "/tournament/screen/control", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter screenControl(@RequestParam(value = "screenIds", required = false) String screenIds,
                                     @RequestParam(value = "screenId", required = false) String screenId,
                                      @RequestParam("terminalId") String terminalId,
                                      @RequestParam("tournamentId") String tournamentId,
                                      HttpServletRequest request) {
-        // 导播专用凭证鉴权:DirectorAuthInterceptor 已按 authKey 校验并注入赛事信息
+        // 导播专用凭证鉴权:UnifiedAuthInterceptor 已按 authKey 校验并注入赛事信息
         DirectorAuthInterceptor.requireTournament(request, tournamentId);
         // 兼容单屏参数 screenId 与多屏参数 screenIds(逗号分隔)
         List<String> ids = StringUtils.isNotBlank(screenIds)

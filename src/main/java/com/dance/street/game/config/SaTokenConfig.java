@@ -1,20 +1,24 @@
 package com.dance.street.game.config;
 
-import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.jwt.StpLogicJwtForStateless;
 import cn.dev33.satoken.stp.StpUtil;
+import com.dance.street.game.interceptor.UnifiedAuthInterceptor;
 import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * Sa-Token 拦截器：启用 @SaCheckPermission/@SaIgnore 注解鉴权
+ * 统一鉴权配置：初始化无状态 JWT，并注册注解驱动的 {@link UnifiedAuthInterceptor}。
  *
  * @author duane
  */
 @Configuration
+@RequiredArgsConstructor
 public class SaTokenConfig implements WebMvcConfigurer {
+
+    private final UnifiedAuthInterceptor unifiedAuthInterceptor;
 
     /**
      * 切换为无状态 JWT(Stateless 模式):
@@ -27,7 +31,8 @@ public class SaTokenConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new SaInterceptor())
-            .addPathPatterns("/**");
+        registry.addInterceptor(unifiedAuthInterceptor)
+            .addPathPatterns("/**")
+            .order(0);
     }
 }

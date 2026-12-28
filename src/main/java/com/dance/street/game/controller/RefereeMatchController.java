@@ -1,5 +1,7 @@
 package com.dance.street.game.controller;
 
+import com.dance.street.game.auth.ApiAuth;
+import com.dance.street.game.auth.AuthMode;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.vo.MatchResultVo;
 import com.dance.street.game.domain.vo.RefereeMatchVo;
@@ -23,13 +25,14 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.List;
 
 /**
- * 裁判端接口:authKey 即认证凭证,由 RefereeAuthInterceptor 校验。
+ * 裁判端接口:authKey 即认证凭证,由 {@link AuthMode#REFEREE_KEY} 校验。
  *
  * <p>控制器只负责鉴权、取凭证与转发;判罚页要的数据组装与提交校验都在
  * {@link IRefereeMatchService} 里,不在这里查库。</p>
  *
  * @author duane
  */
+@ApiAuth(AuthMode.REFEREE_KEY)
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/game/referee-match")

@@ -1,5 +1,7 @@
 package com.dance.street.game.config;
 
+import com.dance.street.game.auth.ApiAuth;
+import com.dance.street.game.auth.AuthMode;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
  *
  * @author duane
  */
+@ApiAuth(AuthMode.PUBLIC)
 @Controller
 public class SpaController {
 

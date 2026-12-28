@@ -1,7 +1,12 @@
 package com.dance.street.game.controller;
 
 import java.util.List;
+import java.util.Map;
 
+import com.dance.street.game.auth.ApiAuth;
+import com.dance.street.game.auth.AuthMode;
+import com.dance.street.game.auth.DirectorScopeGuard;
+import com.dance.street.game.domain.vo.TTournamentVo;
 import lombok.RequiredArgsConstructor;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.constraints.*;
@@ -28,7 +33,7 @@ import com.dance.street.game.service.impl.MatchCurrentCompetitorStore;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 
 /**
- * 比赛场次
+ * 比赛场次(管理端 / 导播台 / 大屏按 @ApiAuth 共享；公开访问由全局切面自动遮罩未公布成绩)
  *
  * @author duane
  * @date 2026-01-06
@@ -42,13 +47,25 @@ public class TMatchController extends BaseController {
     private final ITMatchService tMatchService;
     private final MatchExecutionService tMatchResultService;
     private final MatchCurrentCompetitorStore currentCompetitorStore;
+    private final DirectorScopeGuard directorScopeGuard;
 
     /**
      * 查询比赛场次列表
      */
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY, AuthMode.PUBLIC})
     @SaCheckPermission("game:match:list")
     @GetMapping("/list")
     public TableDataInfo<TMatchVo> list(TMatchBo bo, PageQuery pageQuery) {
+        TTournamentVo dirTournament = directorScopeGuard.currentDirectorTournament();
+        if (dirTournament != null) {
+            if (bo.getStageId() != null) {
+                directorScopeGuard.assertStageInTournament(bo.getStageId());
+            }
+            if (bo.getTournamentId() != null) {
+                directorScopeGuard.assertTournament(bo.getTournamentId());
+            }
+            bo.setTournamentId(dirTournament.getId());
+        }
         return tMatchService.queryPageList(bo, pageQuery);
     }
 
@@ -65,13 +82,12 @@ public class TMatchController extends BaseController {
 
     /**
      * 获取比赛场次详细信息
-     *
-     * @param id 主键
      */
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY, AuthMode.PUBLIC})
     @SaCheckPermission("game:match:query")
     @GetMapping("/{id}")
-    public R<TMatchVo> getInfo(@NotNull(message = "主键不能为空")
-                                     @PathVariable Long id) {
+    public R<TMatchVo> getInfo(@NotNull(message = "主键不能为空") @PathVariable Long id) {
+        directorScopeGuard.assertMatchInTournament(id);
         return R.ok(tMatchService.queryById(id));
     }
 
@@ -99,49 +115,48 @@ public class TMatchController extends BaseController {
 
     /**
      * 删除比赛场次
-     *
-     * @param ids 主键串
      */
     @SaCheckPermission("game:match:remove")
     @Log(title = "比赛场次", businessType = BusinessType.DELETE)
     @DeleteMapping("/{ids}")
-    public R<Void> remove(@NotEmpty(message = "主键不能为空")
-                          @PathVariable Long[] ids) {
+    public R<Void> remove(@NotEmpty(message = "主键不能为空") @PathVariable Long[] ids) {
         return toAjax(tMatchService.deleteWithValidByIds(List.of(ids), true));
     }
 
-    // ==================== 比赛结果提交(裁判台 / 批量共用)====================
+    // ==================== 比赛执行与结果提交(管理端 / 导播台共用)====================
 
     /**
      * 提交比赛结果:写明细分 → 算分算排名 → 回写 → 赛制特有后处理 → 场次 SETTLED
      */
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY})
     @SaCheckPermission("game:match:edit")
     @Log(title = "提交比赛结果", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
     @PostMapping("/{id}/submit-result")
-    public R<MatchResultVo> submitResult(@NotNull(message = "场次ID不能为空")
-                                         @PathVariable Long id,
+    public R<MatchResultVo> submitResult(@NotNull(message = "场次ID不能为空") @PathVariable Long id,
                                          @RequestBody SubmitResultBo bo) {
+        directorScopeGuard.assertMatchInTournament(id);
         bo.setMatchId(id);
         return R.ok(tMatchResultService.submitResult(bo));
     }
 
     /**
-     * 导播台确认公布结果(MANUAL 模式):用裁判判完暂存的结果结算场次
+     * 确认公布结果(MANUAL 模式):用裁判判完暂存的结果结算场次
      */
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY})
     @SaCheckPermission("game:match:edit")
     @Log(title = "公布比赛结果", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
     @PostMapping("/{id}/publish-result")
-    public R<MatchResultVo> publishResult(@NotNull(message = "场次ID不能为空")
-                                          @PathVariable Long id) {
+    public R<MatchResultVo> publishResult(@NotNull(message = "场次ID不能为空") @PathVariable Long id) {
+        directorScopeGuard.assertMatchInTournament(id);
         return R.ok(tMatchResultService.publishResult(id));
     }
 
     /**
      * 开始指定场次:PENDING → GAMING(赛段未开始则随场次开始),其余场次保持 PENDING。
-     * 用于跳过其他场次、先开始指定场次。
      */
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY})
     @SaCheckPermission("game:match:edit")
     @Log(title = "开始场次", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
@@ -149,6 +164,7 @@ public class TMatchController extends BaseController {
     public R<Void> start(@NotNull(message = "场次ID不能为空") @PathVariable Long id,
                          @RequestParam(value = "format", required = false) String format,
                          @RequestBody(required = false) StartMatchBo bo) {
+        directorScopeGuard.assertMatchInTournament(id);
         String resolved = (bo != null && bo.getFormat() != null && !bo.getFormat().isBlank())
             ? bo.getFormat() : format;
         tMatchResultService.startMatch(id, resolved);
@@ -156,22 +172,43 @@ public class TMatchController extends BaseController {
     }
 
     /**
-     * 查询场次当前标记的上场选手(海选大屏 widget 用):导播台在手机端标记,大屏读取
+     * 查询场次当前标记的上场选手(管理端 / 导播台 / 大屏共用)
      */
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY, AuthMode.PUBLIC})
     @SaCheckPermission("game:match:list")
     @GetMapping("/{id}/current-competitor")
     public R<Long> currentCompetitor(@NotNull(message = "场次ID不能为空") @PathVariable Long id) {
+        directorScopeGuard.assertMatchInTournament(id);
         return R.ok(currentCompetitorStore.getMatchCurrentCompetitor(id));
+    }
+
+    /**
+     * 标记场次当前上场选手(海选大屏):MC 点击选手名字后调用,仅标记并广播,不参与结算。
+     * competitorId 传 null 清除标记。
+     */
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY})
+    @SaCheckPermission("game:match:edit")
+    @Log(title = "标记当前上场选手", businessType = BusinessType.UPDATE)
+    @PutMapping("/{id}/current-competitor")
+    public R<Void> setCurrentCompetitor(@NotNull(message = "场次ID不能为空") @PathVariable Long id,
+                                        @RequestBody Map<String, Object> body) {
+        directorScopeGuard.assertMatchInTournament(id);
+        Object cid = body == null ? null : body.get("competitorId");
+        Long competitorId = cid == null ? null : Long.valueOf(cid.toString());
+        currentCompetitorStore.setMatchCurrentCompetitor(id, competitorId);
+        return R.ok();
     }
 
     /**
      * 回退单场结算(调试用):级联清下游占位、清本场分数、场次回 GAMING
      */
+    @ApiAuth({AuthMode.JWT, AuthMode.DIRECTOR_KEY})
     @SaCheckPermission("game:match:edit")
     @Log(title = "重置比赛结果", businessType = BusinessType.UPDATE)
     @RepeatSubmit()
     @PostMapping("/{id}/reset")
     public R<Void> reset(@NotNull(message = "场次ID不能为空") @PathVariable Long id) {
+        directorScopeGuard.assertMatchInTournament(id);
         tMatchResultService.resetMatch(id);
         return R.ok();
     }

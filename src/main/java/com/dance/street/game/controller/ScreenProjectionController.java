@@ -1,5 +1,7 @@
 package com.dance.street.game.controller;
 
+import com.dance.street.game.auth.ApiAuth;
+import com.dance.street.game.auth.AuthMode;
 import com.dance.street.game.interceptor.DirectorAuthInterceptor;
 import com.dance.street.game.service.ITVisScreenService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,6 +28,7 @@ import java.util.Collections;
  *
  * @author duane
  */
+@ApiAuth(AuthMode.DIRECTOR_KEY)
 @ConditionalOnProperty(value = "sse.enabled", havingValue = "true")
 @RequiredArgsConstructor
 @RestController

@@ -1,15 +1,14 @@
 package com.dance.street.game.controller;
 
-import com.dance.street.game.domain.bo.FreeMatchAdvanceBo;
+import com.dance.street.game.auth.ApiAuth;
+import com.dance.street.game.auth.AuthMode;
 import com.dance.street.game.domain.bo.StartMatchBo;
-import com.dance.street.game.domain.bo.FreeMatchBo;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TMatchBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TCompetitorBo;
 import com.dance.street.game.domain.vo.MatchResultVo;
 import com.dance.street.game.domain.vo.StageCompleteVo;
-import com.dance.street.game.domain.vo.ArenaOverviewVo;
 import com.dance.street.game.domain.vo.TCompetitorVo;
 import com.dance.street.game.domain.vo.TMatchVo;
 import com.dance.street.game.domain.vo.TStageVo;
@@ -24,9 +23,6 @@ import com.dance.street.game.service.ITCompetitorService;
 import com.dance.street.game.service.ITTournamentService;
 import com.dance.street.game.service.impl.MatchCurrentCompetitorStore;
 import com.dance.street.game.service.impl.WidgetScoreDetailService;
-import com.dance.street.game.stage.arena.ArenaStage;
-import com.dance.street.game.stage.audition.AuditionStage;
-import com.dance.street.game.stage.freematch.FreeMatchStage;
 import com.dance.street.game.stage.StageService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -35,17 +31,18 @@ import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
 import java.util.Objects;
 
 /**
- * 手机导播台接口：全部走赛事 auth_key 鉴权(DirectorAuthInterceptor),与管理员接口隔离。
+ * 手机导播台通用接口：全部走赛事 auth_key 鉴权({@link AuthMode#DIRECTOR_KEY}),与管理员接口隔离。
  * 所有操作都校验资源归属当前赛事,防止越权操作其他赛事。
+ * 赛制专用导播接口位于 {@code com.dance.street.game.controller.stage} 包。
  *
  * @author duane
  */
+@ApiAuth(AuthMode.DIRECTOR_KEY)
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/game/director")
@@ -54,9 +51,6 @@ public class DirectorController {
     private final ITTournamentService tournamentService;
     private final StageService stageService;
     private final StageRosterService rosterService;
-    private final ArenaStage arenaStage;
-    private final AuditionStage auditionStage;
-    private final FreeMatchStage freeMatchStage;
     private final MatchCurrentCompetitorStore currentCompetitorStore;
     private final ITMatchService matchService;
     private final ITCompetitorService competitorService;
@@ -149,41 +143,7 @@ public class DirectorController {
     }
 
     /**
-     * 擂台赛:创建并开始下一场对决
-     */
-    @Log(title = "导播台擂台下一场", businessType = BusinessType.UPDATE)
-    @PostMapping("/stage/{id}/arena-next")
-    public R<Void> arenaNext(@PathVariable("id") Long id, HttpServletRequest request) {
-        assertStageInTournament(currentTournament(request), id);
-        arenaStage.startNextArenaMatch(id);
-        return R.ok();
-    }
-
-    /**
-     * 擂台赛临时弃权:该选手本轮跳过、排到队尾,后续仍参与排队与排名;
-     * 进行中的对决包含该选手时作废,队列下一位顶上来
-     */
-    @Log(title = "导播台擂台临时弃权", businessType = BusinessType.UPDATE)
-    @PostMapping("/stage/{id}/arena-temp-withdraw")
-    public R<Void> arenaTempWithdraw(@PathVariable("id") Long id,
-                                     @RequestParam Long competitorId,
-                                     HttpServletRequest request) {
-        assertStageInTournament(currentTournament(request), id);
-        arenaStage.tempWithdrawArenaCompetitor(id, competitorId);
-        return R.ok();
-    }
-
-    /**
-     * 擂台赛总览:轮转队列(含每人积分)与当前对决。
-     */
-    @GetMapping("/stage/{id}/arena-overview")
-    public R<ArenaOverviewVo> arenaOverview(@PathVariable("id") Long id, HttpServletRequest request) {
-        assertStageInTournament(currentTournament(request), id);
-        return R.ok(arenaStage.getArenaOverview(id));
-    }
-
-    /**
-     * 自由对抗:本赛段参赛选手(供导播台选人对战 / 勾选晋级)
+     * 本赛段参赛选手(供导播台查看/选人对战/勾选晋级)
      */
     @GetMapping("/stage/{id}/competitors")
     public R<List<TCompetitorVo>> stageCompetitors(@PathVariable("id") Long id, HttpServletRequest request) {
@@ -191,41 +151,6 @@ public class DirectorController {
         TCompetitorBo bo = new TCompetitorBo();
         bo.setStageId(id);
         return R.ok(competitorService.queryList(bo));
-    }
-
-    /**
-     * 自由对抗:手动添加一场对战(线下抽签/指认确定的两名选手),返回新建场次ID
-     */
-    @Log(title = "导播台自由对添加对战", businessType = BusinessType.INSERT)
-    @PostMapping("/stage/{id}/free-match")
-    public R<Long> createFreeMatch(@PathVariable("id") Long id,
-                                   @Validated @RequestBody FreeMatchBo bo,
-                                   HttpServletRequest request) {
-        assertStageInTournament(currentTournament(request), id);
-        return R.ok(freeMatchStage.createFreeMatch(id, bo.getCompetitorAId(), bo.getCompetitorBId()));
-    }
-
-    /**
-     * 自由对抗:删除一场对战(误加时使用,已结算场次需先重置)
-     */
-    @Log(title = "导播台自由对删除对战", businessType = BusinessType.DELETE)
-    @DeleteMapping("/match/{id}/free-match")
-    public R<Void> deleteFreeMatch(@PathVariable("id") Long id, HttpServletRequest request) {
-        assertMatchInTournament(currentTournament(request), id);
-        freeMatchStage.deleteFreeMatch(id);
-        return R.ok();
-    }
-
-    /**
-     * 自由对抗:手动选择晋级者(任意人数),未选中的标记淘汰
-     */
-    @Log(title = "导播台自由对选择晋级", businessType = BusinessType.UPDATE)
-    @PutMapping("/stage/{id}/free-match-advancers")
-    public R<Integer> selectFreeMatchAdvancers(@PathVariable("id") Long id,
-                                               @RequestBody FreeMatchAdvanceBo bo,
-                                               HttpServletRequest request) {
-        assertStageInTournament(currentTournament(request), id);
-        return R.ok(freeMatchStage.selectFreeMatchAdvancers(id, bo.getCompetitorIds()));
     }
 
     /**
@@ -245,19 +170,6 @@ public class DirectorController {
     }
 
     /**
-     * 取消开始场次(误触回退):GAMING → PENDING,清空本场已提交分数/结果,
-     * 用于导播台点错「开始」后还原为待开始。仅淘汰赛支持。
-     */
-    @Log(title = "导播台取消开始场次", businessType = BusinessType.UPDATE)
-    @PostMapping("/match/{id}/cancel-start")
-    public R<Void> cancelStartMatch(@PathVariable("id") Long id, HttpServletRequest request) {
-        assertMatchInTournament(currentTournament(request), id);
-        matchResultService.cancelStartMatch(id);
-        return R.ok();
-    }
-
-
-    /**
      * 回退单场结算(调试用)
      */
     @Log(title = "导播台重置场次", businessType = BusinessType.UPDATE)
@@ -265,32 +177,6 @@ public class DirectorController {
     public R<Void> resetMatch(@PathVariable("id") Long id, HttpServletRequest request) {
         assertMatchInTournament(currentTournament(request), id);
         matchResultService.resetMatch(id);
-        return R.ok();
-    }
-
-    /**
-     * 重置指定局(BO 多局制):保留预建后续局、清空该局及之后判罚,场次回到该局进行中。
-     */
-    @Log(title = "导播台重置局", businessType = BusinessType.UPDATE)
-    @PostMapping("/match/{id}/round/{roundSequence}/reset")
-    public R<Void> resetRound(@PathVariable("id") Long id,
-                              @PathVariable("roundSequence") Long roundSequence,
-                              HttpServletRequest request) {
-        assertMatchInTournament(currentTournament(request), id);
-        matchResultService.resetRound(id, roundSequence);
-        return R.ok();
-    }
-
-    /**
-     * 手动切换当前局(BO 多局制):不清空判罚,只切换当前生效的 GAMING 轮。
-     */
-    @Log(title = "导播台切换当前局", businessType = BusinessType.UPDATE)
-    @PostMapping("/match/{id}/round/{roundSequence}/current")
-    public R<Void> switchCurrentRound(@PathVariable("id") Long id,
-                                      @PathVariable("roundSequence") Long roundSequence,
-                                      HttpServletRequest request) {
-        assertMatchInTournament(currentTournament(request), id);
-        matchResultService.switchCurrentRound(id, roundSequence);
         return R.ok();
     }
 
@@ -315,20 +201,6 @@ public class DirectorController {
     public R<MatchResultVo> publishResult(@PathVariable("id") Long id, HttpServletRequest request) {
         assertMatchInTournament(currentTournament(request), id);
         return R.ok(matchResultService.publishResult(id));
-    }
-
-    /**
-     * 海选加赛「手动指定晋级」:仅加赛场次、且赛段配置为「指定晋级人员」时可用。
-     * 指定的人由服务端按 seedRank 升序规范,后续「完成赛段」按此结算。
-     */
-    @Log(title = "导播台指定加赛晋级", businessType = BusinessType.UPDATE)
-    @PostMapping("/match/{id}/tiebreak-advance")
-    public R<Void> designateTiebreakAdvance(@PathVariable("id") Long id,
-                                            @RequestBody(required = false) com.dance.street.game.domain.bo.TiebreakAdvanceBo bo,
-                                            HttpServletRequest request) {
-        assertMatchInTournament(currentTournament(request), id);
-        auditionStage.designateTiebreakAdvance(id, bo == null ? null : bo.getCompetitorIds());
-        return R.ok();
     }
 
     /**

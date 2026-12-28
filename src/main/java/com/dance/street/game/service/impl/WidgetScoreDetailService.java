@@ -48,6 +48,7 @@ public class WidgetScoreDetailService {
      */
     public void setTarget(Long tournamentId, Long widgetId, Long matchId, Long competitorId) {
         TVisWidget widget = requireScoreDetailWidget(tournamentId, widgetId);
+        Long effectiveTournamentId = tournamentId != null ? tournamentId : widget.getTournamentId();
         boolean clearing = matchId == null && competitorId == null;
         if (!clearing && (matchId == null || competitorId == null)) {
             throw new ServiceException("请同时指定场次和选手,或同时留空以清除推送");
@@ -58,7 +59,7 @@ public class WidgetScoreDetailService {
             return;
         }
         TMatch match = matchMapper.selectById(matchId);
-        if (match == null || !Objects.equals(match.getTournamentId(), tournamentId)) {
+        if (match == null || !Objects.equals(match.getTournamentId(), effectiveTournamentId)) {
             throw new ServiceException("场次不存在或不属于当前赛事");
         }
         long attached = participantMapper.selectCount(Wrappers.<TMatchParticipant>lambdaQuery()
@@ -158,7 +159,7 @@ public class WidgetScoreDetailService {
         if (widget == null) {
             throw new ServiceException("组件不存在");
         }
-        if (!Objects.equals(widget.getTournamentId(), tournamentId)) {
+        if (tournamentId != null && !Objects.equals(widget.getTournamentId(), tournamentId)) {
             throw new ServiceException("组件不属于当前赛事");
         }
         if (!WidgetScoreDetailStore.WIDGET_TYPE.equals(widget.getType())) {

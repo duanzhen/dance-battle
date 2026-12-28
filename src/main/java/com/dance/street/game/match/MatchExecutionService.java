@@ -9,6 +9,7 @@ import com.dance.street.game.domain.TRoundScore;
 import com.dance.street.game.domain.TStage;
 import com.dance.street.game.domain.bo.ScoreEntryBo;
 import com.dance.street.game.domain.bo.SubmitResultBo;
+import com.dance.street.game.stage.knockout.CaptureStage;
 import com.dance.street.game.domain.vo.MatchResultVo;
 import com.dance.street.game.stage.PromotionTarget;
 import com.dance.street.game.stage.RuleConfigParser;
@@ -182,6 +183,9 @@ public class MatchExecutionService {
         AbstractStage stageImpl = stage != null ? stageService.stageOf(stage.getStageMode()) : null;
         MatchFormat series = seriesFormatOf(match, stage);
         rollbackDownstreamIfSettled(match);
+        if (stage != null && StageModeEnum.CAPTURE.getCode().equals(stage.getStageMode())) {
+            ((CaptureStage) stageService.stageOf(StageModeEnum.CAPTURE)).clearPicks(competitorIdsOf(matchId));
+        }
         clearMatchState(stageImpl, match, StageConstants.MATCH_GAMING);
         if (stage != null && StageModeEnum.require(stage.getStageMode()).knockout()) {
             knockoutStage.prepareSeriesRounds(match, series);
@@ -216,6 +220,9 @@ public class MatchExecutionService {
             throw new ServiceException("第{}局不存在", roundSequence);
         }
         rollbackDownstreamIfSettled(match);
+        if (stage != null && StageModeEnum.CAPTURE.getCode().equals(stage.getStageMode())) {
+            ((CaptureStage) stageService.stageOf(StageModeEnum.CAPTURE)).clearPicks(competitorIdsOf(matchId));
+        }
         long keepThrough = Math.max(seriesFormatOf(match, stage).maxGames(), roundSequence);
         List<Long> dropRoundIds = rounds.stream()
             .filter(r -> r.getRoundSequence() != null && r.getRoundSequence() > keepThrough)

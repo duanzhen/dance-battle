@@ -214,13 +214,13 @@
       <section>
         <span class="section-title">当前场次属性</span>
         <!-- <div class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 mb-3">
-          <p class="text-[10px] text-amber-400">仅淘汰赛赛段显示，自动关联当前进行(GAMING)的场次，无需手动绑定；SSE 实时刷新。</p>
+          <p class="text-[10px] text-amber-400">淘汰赛和俘虏赛均可显示，自动关联当前进行(GAMING)的场次，无需手动绑定；SSE 实时刷新。</p>
         </div> -->
         <div class="mb-3">
           <StageSelector
             label="绑定赛段(不选=跟随当前进行中)"
             :model-value="(stageId as any) ?? null"
-            only-mode="KNOCKOUT"
+            only-mode="CAPTURE,KNOCKOUT"
             clearable
             @update:model-value="$emit('update:stageId', $event)"
           />
@@ -565,7 +565,7 @@ const loadData = async () => {
     lastStageId = currentStage?.id != null ? String(currentStage.id) : null;
     stageName.value = currentStage?.name || '';
     // 场次控件仅服务淘汰赛:非淘汰赛赛段(海选/擂台/排名/自由对抗等)保持透明
-    if (currentStage?.stageMode !== StageMode.KNOCKOUT) {
+    if (currentStage?.stageMode !== StageMode.KNOCKOUT && currentStage?.stageMode !== StageMode.CAPTURE) {
       match.value = null;
       matchDetail.value = null;
       participants.value = [];

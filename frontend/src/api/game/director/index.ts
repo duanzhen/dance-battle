@@ -257,3 +257,7 @@ export function directorSetWidgetScoreDetail(
     data: { matchId, competitorId }
   });
 }
+
+export function directorCapture(id: string, playerId: string) {
+  return directorRequest({ url: `/game/director/match/${id}/capture/${playerId}`, method: 'post' });
+}

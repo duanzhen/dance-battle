@@ -892,7 +892,7 @@ const isDirectorMode = computed(() => publishMode.value === 'DIRECTOR');
 const isKnockoutJudging = computed(() => {
   return isStandard.value && !isPerCompetitor.value && participants.value.length === 2;
 });
-const isKnockoutMode = computed(() => stageMode.value === 'KNOCKOUT' && isStandard.value);
+const isKnockoutMode = computed(() => ['KNOCKOUT', 'CAPTURE'].includes(stageMode.value || '') && isStandard.value);
 const sortedParticipants = computed(() => {
   const list = participants.value.slice().sort((a, b) => (a.displaySlotIndex || 0) - (b.displaySlotIndex || 0));
   // 上右下左:交换左右两名选手的展示位置(判定按钮/提交结果都跟着走,按人而不是按边)

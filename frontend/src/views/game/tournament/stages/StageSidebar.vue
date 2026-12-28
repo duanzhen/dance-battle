@@ -56,7 +56,7 @@
       <label v-if="!localStage.prevStageId && localStage.status === 'DRAFT'" class="block text-xs text-neutral-400">
         每队签到人数上限
         <el-input-number v-model="localStage.members" :min="1" :precision="0" size="small" class="mt-2" @change="handleUpdate" />
-        <span class="block mt-1 text-neutral-500">同一号码为一队，共用一个对阵席位</span>
+        <span class="block mt-1 text-neutral-500">同一号码为一队，不限制后续俘虏人数</span>
       </label>
 
       <!-- 流程生命周期操作 -->
@@ -223,6 +223,7 @@ const isEntryStage = computed(() => !prevStage.value);
 // 赛段类型标签映射
 const stageModeLabels: Record<string, string> = {
   [StageMode.KNOCKOUT]: '淘汰赛',
+  [StageMode.CAPTURE]: '俘虏赛',
   [StageMode.AUDITION]: '海选赛',
   [StageMode.ARENA]: '擂台赛',
   [StageMode.RANK]: '排名赛',

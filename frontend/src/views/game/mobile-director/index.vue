@@ -520,7 +520,7 @@
               </div>
               <!-- 淘汰赛 BO:待开始始终可见(含 BO1)并可临时改本场;开赛后只展示实际 BO,不可再改 -->
               <div
-                v-if="currentStage?.stageMode === 'KNOCKOUT'"
+                v-if="['KNOCKOUT', 'CAPTURE'].includes(currentStage?.stageMode || '')"
                 class="flex items-center justify-center gap-2 mb-1.5 text-[10px]"
               >
                 <el-popover
@@ -632,6 +632,23 @@
                 </span>
               </div>
 
+              <div v-if="currentStage?.stageMode === 'CAPTURE' && match.status === 'SETTLED' && match.leftCompetitorId && match.rightCompetitorId"
+                   class="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 text-xs">
+                <div class="font-bold text-amber-400">
+                  {{ match.capturedPlayer ? '已加入胜方 · ' + match.capturedPlayer.name : '请从败方选择一名队员' }}
+                </div>
+                <div v-if="!match.candidates.length" class="mt-1 text-red-400">未找到败方选手，请检查成员关联</div>
+                <div v-if="currentStage.status === 'GAMING' && match.candidates.length > 1" class="mt-2 flex flex-wrap gap-2">
+                  <button v-for="p in match.candidates" :key="p.playerId" :disabled="actionLoading || p.playerId === match.capturedPlayer?.playerId"
+                    class="flex items-center gap-2 rounded-lg border px-3 py-2"
+                    :class="p.playerId === match.capturedPlayer?.playerId ? 'border-amber-400 text-amber-400' : 'border-neutral-700 text-white'"
+                    @click="handleCapture(match, p)">
+                    <img v-if="p.avatar" :src="p.avatar" class="h-7 w-7 rounded-full object-cover" />
+                    {{ p.name }}
+                  </button>
+                </div>
+              </div>
+
               <!-- 导播台判定模式:直接选择谁赢 -->
               <div
                 v-if="
@@ -682,7 +699,7 @@
                   {{ confirmButtonLabel(match) }}
                 </button>
                 <button
-                  v-if="match.status === 'GAMING' && currentStage?.stageMode === 'KNOCKOUT'"
+                  v-if="match.status === 'GAMING' && ['KNOCKOUT', 'CAPTURE'].includes(currentStage?.stageMode || '')"
                   @click="handleCancelStartMatch(match)"
                   class="px-3 py-1.5 rounded-lg text-[10px] font-bold bg-red-600/15 text-red-400 border border-red-600/30 active:scale-95 transition-transform"
                 >
@@ -739,7 +756,7 @@
                         {{ r.status === 'GAMING' ? '进行中' : r.status === 'PENDING' ? '未开始' : '已结束' }}
                       </span>
                       <button
-                        v-if="currentStage?.stageMode === 'KNOCKOUT' && r.status !== 'PENDING'"
+                        v-if="['KNOCKOUT', 'CAPTURE'].includes(currentStage?.stageMode || '') && r.status !== 'PENDING'"
                         @click.stop="handleResetRound(match, r.roundSequence)"
                         class="text-[8px] px-1.5 py-0.5 rounded bg-red-600/15 text-red-400 border border-red-600/30 active:scale-95 transition-transform"
                         title="重置本局及之后各局,重新判罚"
@@ -747,7 +764,7 @@
                         重置本局
                       </button>
                       <button
-                        v-if="currentStage?.stageMode === 'KNOCKOUT' && r.status === 'PENDING'"
+                        v-if="['KNOCKOUT', 'CAPTURE'].includes(currentStage?.stageMode || '') && r.status === 'PENDING'"
                         @click.stop="handleSwitchRound(match, r.roundSequence)"
                         class="text-[8px] px-1.5 py-0.5 rounded bg-amber-600/15 text-amber-400 border border-amber-600/30 active:scale-95 transition-transform"
                         title="不重置判罚,手动把该局设为当前局"
@@ -1040,6 +1057,7 @@ import {
   getDirectorTournament,
   listDirectorStages,
   listDirectorMatches,
+  directorCapture,
   directorStartStage,
   directorAdvanceStage,
   directorCompleteStage,
@@ -1203,9 +1221,11 @@ interface Stage {
   ruleConfig?: string;
 }
 
-import { teamName } from '../team';
+import { teamName, type TeamMember } from '../team';
 
 interface MatchInfo {
+  capturedPlayer?: TeamMember;
+  candidates: TeamMember[];
   id: string;
   name: string;
   status: string;
@@ -1596,6 +1616,8 @@ const loadMatchesForStage = async (stageId: string) => {
         matchType: m.matchType || 'NORMAL',
         leftName: teamName(m.leftMembers, m.leftName || m.teamA || ''),
         rightName: teamName(m.rightMembers, m.rightName || m.teamB || ''),
+        capturedPlayer: m.capturedPlayer,
+        candidates: (m.leftWin ? m.rightMembers : m.rightWin ? m.leftMembers : []) || [],
         leftCompetitorId: m.leftCompetitorId ?? null,
         rightCompetitorId: m.rightCompetitorId ?? null,
         // 座位类型必须带过来:BYE=轮空 / PENDING=待定(等上游出人),否则空位一律被当成待定
@@ -2228,6 +2250,18 @@ const handleTournamentEvent = (data: any) => {
 };
 
 const actionLoading = ref(false);
+const handleCapture = async (match: MatchInfo, player: TeamMember) => {
+  if (!(await askConfirm(`确认${match.capturedPlayer ? '改选' : '选择'}「${player.name}」加入胜方？`))) return;
+  actionLoading.value = true;
+  try {
+    await directorCapture(match.id, player.playerId);
+    await refreshMatches();
+  } catch (e) {
+    notifyError(e, '选人失败');
+  } finally {
+    actionLoading.value = false;
+  }
+};
 const moreMatchId = ref<string | null>(null);
 const toggleMore = (id: string) => {
   moreMatchId.value = moreMatchId.value === id ? null : id;

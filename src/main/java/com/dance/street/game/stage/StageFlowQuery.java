@@ -99,7 +99,7 @@ class StageFlowQuery {
         List<Long> compIds = parts.stream()
             .map(TMatchParticipant::getCompetitorId)
             .filter(Objects::nonNull).distinct().toList();
-        var teams = rosterService.teams(compIds);
+        var teams = rosterService.teams(compIds, false);
         Map<Long, String> compNameById = new HashMap<>();
         if (!compIds.isEmpty()) {
             for (TCompetitor c : competitorMapper.selectByIds(compIds)) {
@@ -221,7 +221,7 @@ class StageFlowQuery {
         for (PreBracketVo.PreSeed s : seedArr) {
             if (s != null) seeds.add(s);
         }
-        var lineups = rosterService.teams(sourceCompetitorIds);
+        var lineups = rosterService.teams(sourceCompetitorIds, true);
         seeds.forEach(seed -> seed.setMembers(lineups.get(seed.getSourceCompetitorId())));
         vo.setSeededCompetitors(seeds);
         vo.setStatus("PREVIEW");

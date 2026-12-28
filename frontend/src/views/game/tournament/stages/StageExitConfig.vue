@@ -164,7 +164,7 @@ const form = reactive({
 
 const isAudition = computed(() => props.stage?.stageMode === 'AUDITION');
 /** 淘汰赛/晋级赛:出口只分胜负(胜者/败者),不涉及名次 */
-const knockoutMode = computed(() => props.stage?.stageMode === 'KNOCKOUT');
+const knockoutMode = computed(() => ['KNOCKOUT', 'CAPTURE'].includes(props.stage?.stageMode || ''));
 
 const circleCount = computed(() => {
   try {

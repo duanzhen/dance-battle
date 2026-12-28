@@ -371,7 +371,7 @@ const sortPicked = ref(false);
 
 const isAudition = computed(() => props.stageMode === 'AUDITION');
 const isRank = computed(() => props.stageMode === 'RANK');
-const isKnockout = computed(() => props.stageMode === 'KNOCKOUT');
+const isKnockout = computed(() => ['KNOCKOUT', 'CAPTURE'].includes(props.stageMode || ''));
 const isMultiCircleAudition = computed(() => isAudition.value && circleOptions.value.length > 1);
 const isPendingCircle = (competitorId?: string | number | null) =>
   competitorId != null && isMultiCircleAudition.value && !circleZones.value[String(competitorId)];

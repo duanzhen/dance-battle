@@ -46,6 +46,7 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Service
+@org.springframework.context.annotation.Primary
 public class KnockoutStage extends AbstractBattleStage {
 
     public static final String SEED = "SEED";
@@ -223,7 +224,7 @@ public class KnockoutStage extends AbstractBattleStage {
         }
 
         Long thirdMatchId = null;
-        if (kc != null && Boolean.TRUE.equals(kc.getThirdPlaceMatch()) && r1Count == 2) {
+        if (mode() != StageModeEnum.CAPTURE && kc != null && Boolean.TRUE.equals(kc.getThirdPlaceMatch()) && r1Count == 2) {
             TMatch third = createMatchWithFirstRound(stage, "季军赛", "CENTER", 2L, 2L,
                 matchMode, StageConstants.MATCH_PENDING);
             thirdMatchId = third.getId();
@@ -542,7 +543,7 @@ public class KnockoutStage extends AbstractBattleStage {
     @Transactional(rollbackFor = Exception.class)
     public int settleByeMatches(Long stageId) {
         TStage stage = stageMapper.selectById(stageId);
-        if (stage == null || !StageModeEnum.KNOCKOUT.getCode().equals(stage.getStageMode())) {
+        if (stage == null || !StageModeEnum.require(stage.getStageMode()).knockout()) {
             return 0;
         }
         List<TMatch> matches = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
@@ -567,7 +568,7 @@ public class KnockoutStage extends AbstractBattleStage {
             return false;
         }
         TStage stage = stageMapper.selectById(match.getStageId());
-        if (stage == null || !StageModeEnum.KNOCKOUT.getCode().equals(stage.getStageMode())) {
+        if (stage == null || !StageModeEnum.require(stage.getStageMode()).knockout()) {
             return false;
         }
         return settleByeMatchInternal(match);

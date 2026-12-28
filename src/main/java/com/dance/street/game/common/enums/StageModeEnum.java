@@ -16,6 +16,7 @@ import org.dromara.common.core.exception.ServiceException;
 public enum StageModeEnum {
 
     AUDITION("AUDITION", "海选赛"),
+    CAPTURE("CAPTURE", "俘虏赛"),
     KNOCKOUT("KNOCKOUT", "淘汰赛"),
     ARENA("ARENA", "擂台赛"),
     RANK("RANK", "排名赛"),
@@ -58,7 +59,7 @@ public enum StageModeEnum {
     }
 
     public boolean knockout() {
-        return this == KNOCKOUT;
+        return this == KNOCKOUT || this == CAPTURE;
     }
 
     public boolean arena() {

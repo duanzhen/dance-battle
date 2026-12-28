@@ -56,7 +56,7 @@
           <span class="text-[12px] font-bold text-neutral-500 uppercase tracking-wider"> 本赛段名单 · {{ listItems.length }} 人 </span>
           <div class="flex items-center gap-2">
             <span v-if="overridePreview?.capacity" class="text-[11px] text-neutral-600"> 计划 {{ overridePreview.capacity }} 人 </span>
-            <template v-if="targetMode === 'KNOCKOUT' && isSeedKnockoutTransition && !rosterReadonly && !anyRowLocked">
+            <template v-if="['KNOCKOUT', 'CAPTURE'].includes(targetMode || '') && isSeedKnockoutTransition && !rosterReadonly && !anyRowLocked">
               <button
                 @click="clearRosterOrder"
                 class="px-2 py-1 text-[12px] rounded border border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors flex items-center gap-1"
@@ -83,7 +83,7 @@
           </span>
           <span v-else class="text-neutral-500">
             {{
-              targetMode === 'KNOCKOUT'
+              ['KNOCKOUT', 'CAPTURE'].includes(targetMode || '')
                 ? '拖动选手:放到别人身上是交换,放到空位是搬过去(原位留空);× 移出;加人点右上角「＋ 加人」'
                 : targetMode === 'ARENA'
                   ? '拖动可调整出场顺序(1 号位为擂主);× 移出;加人点右上角「＋ 加人」'
@@ -161,7 +161,7 @@
         </div>
 
         <!-- 淘汰赛:左半区/右半区对战树(名单即对阵框架,空位照常占位) -->
-        <div v-if="targetMode === 'KNOCKOUT'" class="grid grid-cols-2 gap-3">
+        <div v-if="['KNOCKOUT', 'CAPTURE'].includes(targetMode || '')" class="grid grid-cols-2 gap-3">
           <div v-for="zone in BRACKET_ZONES" :key="zone.key" class="space-y-2">
             <div class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider text-center pb-1 border-b border-neutral-800">
               {{ zone.label }}
@@ -821,6 +821,7 @@ const isRankSource = computed(() => sourceStage.value?.stageMode === 'RANK');
 const modeLabelMap: Record<string, string> = {
   AUDITION: '海选赛',
   KNOCKOUT: '淘汰赛',
+  CAPTURE: '俘虏赛',
   ARENA: '擂台赛',
   RANK: '排名赛',
   FREE_MATCH: '自由对抗'
@@ -2030,7 +2031,7 @@ const handleConfirmAdvancement = async () => {
 };
 
 /** 海选→首个淘汰赛(SEED 模式)的中间态随机交换入口 */
-const isSeedKnockoutTransition = computed(() => targetMode.value === 'KNOCKOUT' && directPairingMode.value === 'SEED');
+const isSeedKnockoutTransition = computed(() => ['KNOCKOUT', 'CAPTURE'].includes(targetMode.value || '') && directPairingMode.value === 'SEED');
 
 const loadAll = () => {
   loadSourceConfig();

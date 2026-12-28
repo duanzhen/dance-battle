@@ -360,7 +360,7 @@ public class RefereeMatchServiceImpl implements IRefereeMatchService {
                     .orderByAsc(TMatchParticipant::getDisplaySlotIndex));
             List<Long> cids = allParts.stream()
                 .map(TMatchParticipant::getCompetitorId).filter(Objects::nonNull).distinct().toList();
-            var lineups = rosterService.teams(cids);
+            var lineups = rosterService.teams(cids, false);
             competitorNameById = cids.isEmpty() ? Map.of()
                 : competitorMapper.selectByIds(cids).stream()
                     .collect(java.util.stream.Collectors.toMap(TCompetitor::getId, c -> TeamMemberVo.displayName(lineups.get(c.getId()), c.getName()), (a, b) -> a));
@@ -526,7 +526,7 @@ public class RefereeMatchServiceImpl implements IRefereeMatchService {
         // 参赛方姓名/号码批量取:此前循环内逐个 selectById,36 人的海选圈一次刷新就是 36 条 SQL
         List<Long> partCompetitorIds = participants.stream()
             .map(TMatchParticipant::getCompetitorId).filter(Objects::nonNull).distinct().toList();
-        var currentTeams = rosterService.teams(partCompetitorIds);
+        var currentTeams = rosterService.teams(partCompetitorIds, false);
         Map<Long, TCompetitor> partCompetitors = partCompetitorIds.isEmpty() ? Map.of()
             : competitorMapper.selectByIds(partCompetitorIds).stream()
                 .collect(Collectors.toMap(TCompetitor::getId, c -> c, (a, b) -> a));

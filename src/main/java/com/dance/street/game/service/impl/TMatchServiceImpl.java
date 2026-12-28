@@ -155,9 +155,9 @@ public class TMatchServiceImpl implements ITMatchService {
             : competitorMapper.selectByIds(competitorIds);
         Map<Long, String> nameById = competitors.stream()
             .collect(Collectors.toMap(TCompetitor::getId, c -> c.getName() == null ? "" : c.getName(), (a, b) -> a));
-        var teams = rosterService.teams(competitorIds);
+        var teams = rosterService.teams(competitorIds, true);
         teams.forEach((id, team) -> nameById.computeIfPresent(id, (k, name) ->
-            TeamMemberVo.displayName(team, name)));
+            TeamMemberVo.displayName(team.stream().filter(p -> !p.captured()).toList(), name)));
         // 号码牌:导播台在海选赛段要按号喊人/对号(与名字同源,不多查一次)
         Map<Long, String> numberById = competitors.stream()
             .collect(Collectors.toMap(TCompetitor::getId, c -> c.getNumber() == null ? "" : c.getNumber(), (a, b) -> a));
@@ -197,8 +197,10 @@ public class TMatchServiceImpl implements ITMatchService {
             vo.setWinnerName(winnerName);
             var leftTeam = teams.getOrDefault(vo.getLeftCompetitorId(), List.of());
             var rightTeam = teams.getOrDefault(vo.getRightCompetitorId(), List.of());
-            vo.setLeftMembers(leftTeam);
-            vo.setRightMembers(rightTeam);
+            vo.setLeftMembers(leftTeam.stream().filter(p -> !p.captured()).toList());
+            vo.setRightMembers(rightTeam.stream().filter(p -> !p.captured()).toList());
+            vo.setCapturedPlayer(java.util.stream.Stream.concat(leftTeam.stream(), rightTeam.stream())
+                .filter(TeamMemberVo::captured).findFirst().orElse(null));
         }
 
         // 逐选手赛制(海选/排名赛):补充上场名单(每名选手一项)与评分明细

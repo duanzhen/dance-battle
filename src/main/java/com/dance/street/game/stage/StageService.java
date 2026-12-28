@@ -411,7 +411,7 @@ public class StageService {
             ? patch.getTeamCountEnd() : (oldStage == null ? null : oldStage.getTeamCountEnd());
         switch (mode) {
             case AUDITION, RANK -> mutateRuleConfig(patch, mode.getCode(), rc -> putIfMissing(rc, "advanceCount", end));
-            case KNOCKOUT -> mutateRuleConfig(patch, mode.getCode(), rc -> {
+            case KNOCKOUT, CAPTURE -> mutateRuleConfig(patch, mode.getCode(), rc -> {
                 Map<String, Object> ko = nestedMap(rc, "knockout");
                 boolean c1 = putIfMissing(ko, "teamsCount", start);
                 boolean c2 = putIfMissing(ko, "advanceCount", end);

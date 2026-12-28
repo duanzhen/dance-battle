@@ -14,6 +14,7 @@ export enum ConfigMode {
 
 // 赛段类型枚举
 export enum StageMode {
+  CAPTURE = 'CAPTURE', // 俘虏赛
   KNOCKOUT = 'KNOCKOUT', // 淘汰赛
   AUDITION = 'AUDITION', // 海选赛
   ARENA = 'ARENA', // 擂台赛

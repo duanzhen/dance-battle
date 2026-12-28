@@ -207,7 +207,7 @@ public class ArenaStage extends AbstractBattleStage {
         Map<Long, TCompetitor> compMap = comps.stream().collect(Collectors.toMap(TCompetitor::getId, c -> c));
         Map<Long, Integer> points = arenaPoints(stageId);
         List<Long> queue = computeArenaQueue(stageId);
-        var teams = rosterService.teams(compMap.keySet());
+        var teams = rosterService.teams(compMap.keySet(), false);
 
         List<ArenaOverviewVo.CompetitorInfo> queueList = new ArrayList<>();
         for (int i = 0; i < queue.size(); i++) {

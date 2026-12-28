@@ -128,6 +128,7 @@ public class TMatchVo implements Serializable {
     private String winnerName;
     private List<TeamMemberVo> leftMembers;
     private List<TeamMemberVo> rightMembers;
+    private TeamMemberVo capturedPlayer;
 
     /**
      * 结果公布模式:AUTO/MANUAL/DIRECTOR

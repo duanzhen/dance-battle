@@ -534,6 +534,7 @@ const insertAfterName = computed(() => {
 // 默认配置与类型列表(新建赛段时使用)
 const defaultConfigs: Record<StageMode, any> = {
   [StageMode.KNOCKOUT]: { template: 'ROUND_16', format: 'BO1', teamsCount: 16, advanceCount: 8 },
+  [StageMode.CAPTURE]: { template: 'ROUND_16', format: 'BO1', teamsCount: 16, advanceCount: 8 },
   [StageMode.AUDITION]: { advanceCondition: 'score', advanceCount: 16 },
   [StageMode.ARENA]: { format: 'BO1', scale: 8, drawBothScore: true, publishMode: 'AUTO' },
   [StageMode.FREE_MATCH]: { mode: 'FREE_MATCH', format: 'BO1', scoring: { type: 'WIN_LOSS_DRAW', matchMode: 'STANDARD' } },
@@ -563,6 +564,7 @@ const defaultConfigs: Record<StageMode, any> = {
 const stageTypes = [
   { mode: StageMode.AUDITION, label: '海选赛', description: '海选晋级·人数不限', icon: Mic },
   { mode: StageMode.KNOCKOUT, label: '淘汰赛', description: '单败淘汰制', icon: Trophy },
+  { mode: StageMode.CAPTURE, label: '俘虏赛', description: '胜方从败方选一人晋级', icon: Trophy },
   { mode: StageMode.ARENA, label: '擂台赛', description: 'SEVEN TO SMOKE', icon: Target },
   { mode: StageMode.RANK, label: '排名赛', description: '多维度打分排名', icon: ListOrdered },
   { mode: StageMode.FREE_MATCH, label: '自由对抗', description: '手动加场·手动晋级', icon: Swords }
@@ -570,6 +572,7 @@ const stageTypes = [
 
 const stageModeLabels: Record<string, string> = {
   [StageMode.KNOCKOUT]: '淘汰赛',
+  [StageMode.CAPTURE]: '俘虏赛',
   [StageMode.AUDITION]: '海选赛',
   [StageMode.ARENA]: '擂台赛',
   [StageMode.RANK]: '排名赛',
@@ -590,6 +593,7 @@ const tempStage = ref<StageData>({
 // 赛段配置组件映射
 const stageConfigComponents = {
   [StageMode.KNOCKOUT]: markRaw(KnockoutStageConfig),
+  [StageMode.CAPTURE]: markRaw(KnockoutStageConfig),
   [StageMode.AUDITION]: markRaw(AuditionStageConfig),
   [StageMode.FREE_MATCH]: markRaw(FreeMatchStageConfig),
   [StageMode.ARENA]: markRaw(ArenaStageConfig),
@@ -747,7 +751,7 @@ const canCompleteCreate = computed(() => {
   if (!newStageData.value.name.trim()) return false;
   try {
     const parsed = JSON.parse(tempStage.value.ruleConfig);
-    if (selectedCreateMode.value === StageMode.KNOCKOUT) {
+    if ([StageMode.KNOCKOUT, StageMode.CAPTURE].includes(selectedCreateMode.value)) {
       const k = parsed.knockout || parsed;
       return k.teamsCount > 0 && k.advanceCount > 0;
     }
@@ -787,6 +791,7 @@ const resolveStageSize = (stageMode: StageMode, config: any): { start: number; e
       return { start: 0, end: num(c.advanceCount ?? c.advanceQuota) };
     case StageMode.ARENA:
       return { start: num(c.scale), end: 1 };
+    case StageMode.CAPTURE:
     case StageMode.KNOCKOUT:
       return { start: num(ko.teamsCount ?? c.teamsCount), end: num(ko.advanceCount ?? c.advanceCount) };
     case StageMode.RANK:
@@ -811,6 +816,7 @@ const handleCreateStage = async (stageMode: StageMode, name: string, status: str
     // 默认配置(向后兼容)
     const defaultConfigs: Record<string, any> = {
       [StageMode.KNOCKOUT]: { template: 'ROUND_16', format: 'BO1', teamsCount: 16, advanceCount: 8 },
+      [StageMode.CAPTURE]: { template: 'ROUND_16', format: 'BO1', teamsCount: 16, advanceCount: 8 },
       [StageMode.AUDITION]: { advanceCondition: 'score', advanceCount: 16 },
       [StageMode.ARENA]: { format: 'BO1', scale: 8, drawBothScore: true, publishMode: 'AUTO' },
       [StageMode.FREE_MATCH]: { mode: 'FREE_MATCH', format: 'BO1', scoring: { type: 'WIN_LOSS_DRAW', matchMode: 'STANDARD' } },

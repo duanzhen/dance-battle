@@ -4,6 +4,7 @@ import com.dance.street.game.domain.bo.FreeMatchAdvanceBo;
 import com.dance.street.game.domain.bo.StartMatchBo;
 import com.dance.street.game.domain.bo.FreeMatchBo;
 import com.dance.street.game.domain.bo.SubmitResultBo;
+import com.dance.street.game.stage.knockout.CaptureStage;
 import com.dance.street.game.domain.bo.TMatchBo;
 import com.dance.street.game.domain.bo.TStageBo;
 import com.dance.street.game.domain.bo.TCompetitorBo;
@@ -60,6 +61,16 @@ public class DirectorController {
     private final MatchCurrentCompetitorStore currentCompetitorStore;
     private final ITMatchService matchService;
     private final ITCompetitorService competitorService;
+    private final CaptureStage captureStage;
+
+    @Log(title = "导播台俘虏选人", businessType = BusinessType.UPDATE)
+    @PostMapping("/match/{id}/capture/{playerId}")
+    public R<Void> capture(@PathVariable Long id, @PathVariable Long playerId, HttpServletRequest request) {
+        assertMatchInTournament(currentTournament(request), id);
+        captureStage.capture(id, playerId);
+        return R.ok();
+    }
+
     private final MatchExecutionService matchResultService;
     private final WidgetScoreDetailService widgetScoreDetailService;
 

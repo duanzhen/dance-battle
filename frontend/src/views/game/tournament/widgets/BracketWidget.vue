@@ -121,7 +121,7 @@
         </div>
       </div>
       <div v-else-if="stageModeError" class="w-full flex items-center justify-center text-neutral-600 text-xs text-center px-2">
-        对战树支持淘汰赛和擂台赛,请在编辑模式重新绑定
+        对战树支持淘汰赛、俘虏赛和擂台赛,请在编辑模式重新绑定
       </div>
       <div
         v-else-if="leftSlots.length === 0 && rightSlots.length === 0"
@@ -196,7 +196,7 @@
         <StageSelector
           label="绑定赛段"
           :model-value="(stageId as any) ?? null"
-          only-mode="KNOCKOUT,ARENA"
+          only-mode="CAPTURE,KNOCKOUT,ARENA"
           @update:model-value="$emit('update:stageId', $event)"
         />
         <!-- <p class="text-[10px] text-neutral-600 mt-2">对战树绑定淘汰赛赛段为标准对战树(配对按 SEED 标准种子对位或 SEQUENTIAL 相邻配对,已生成场次胜者高亮);绑定擂台赛段时展示该赛段 8 强名单(标准种子摆位,仅供展示)。</p> -->
@@ -481,7 +481,7 @@ const loadData = async () => {
     // 对战树支持淘汰赛(标准对战树)与擂台赛(8 强名单展示);其他赛制提示不支持
     const boundMode = stageInfo?.data?.stageMode;
     stageMode.value = boundMode || '';
-    if (boundMode && boundMode !== 'KNOCKOUT' && boundMode !== 'ARENA') {
+    if (boundMode && boundMode !== 'KNOCKOUT' && boundMode !== 'CAPTURE' && boundMode !== 'ARENA') {
       stageModeError.value = true;
       competitors.value = [];
       matches.value = [];
@@ -540,7 +540,7 @@ const loadData = async () => {
     const ko = rc?.knockout || {};
     const startN = Number(stageInfo?.data?.teamCountStart ?? ko.teamsCount);
     const endN = Number(stageInfo?.data?.teamCountEnd ?? ko.advanceCount);
-    const isKnockout = stageInfo?.data?.stageMode === 'KNOCKOUT';
+    const isKnockout = ['KNOCKOUT', 'CAPTURE'].includes(stageInfo?.data?.stageMode || '');
     isFinal.value = isKnockout && endN === 1;
     isSemi.value = isKnockout && startN === 4;
     thirdPlaceEnabled.value = !!ko.thirdPlaceMatch;
@@ -585,7 +585,7 @@ const showWinner = computed(() => props.showWinner === true);
 /** 列表模式:按场次顺序一列展示 */
 const listMode = computed(() => props.listMode === true);
 
-// 已开赛用当场阵容，预排用上一轮晋级阵容。
+// 已开赛用当场阵容，预排用上一轮晋级阵容（包含刚选中的成员）。
 const matchTeams = computed(() => {
   const teams: Record<string, any[]> = {};
   for (const m of matches.value) {

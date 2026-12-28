@@ -291,7 +291,7 @@ public class StageRosterService {
             member.setTournamentId(created.getTournamentId());
             member.setCompetitorId(created.getId());
             member.setPlayerId(sourceMember.getPlayerId());
-            member.setRole(sourceMember.getRole());
+            member.setRole("CAPTURED".equals(sourceMember.getRole()) ? "MEMBER" : sourceMember.getRole());
             member.setRemark(sourceMember.getRemark());
             competitorMemberMapper.insert(member);
         }
@@ -369,8 +369,8 @@ public class StageRosterService {
             .collect(Collectors.toSet());
     }
 
-    /** 按参赛席位批量读取队员，保留成员加入顺序。 */
-    public Map<Long, List<TeamMemberVo>> teams(Collection<Long> ids) {
+    /** 本轮展示排除新俘虏，预排下一轮时包含新俘虏。 */
+    public Map<Long, List<TeamMemberVo>> teams(Collection<Long> ids, boolean includeCaptured) {
         Map<Long, List<TeamMemberVo>> result = new HashMap<>();
         if (ids.isEmpty()) return result;
         List<TCompetitorMember> links = competitorMemberMapper.selectList(Wrappers.<TCompetitorMember>lambdaQuery()
@@ -379,9 +379,11 @@ public class StageRosterService {
         Map<Long, TPlayer> players = playerMapper.selectByIds(links.stream().map(TCompetitorMember::getPlayerId)
             .distinct().toList()).stream().collect(Collectors.toMap(TPlayer::getId, p -> p));
         for (TCompetitorMember link : links) {
+            boolean captured = "CAPTURED".equals(link.getRole());
+            if (captured && !includeCaptured) continue;
             TPlayer p = players.get(link.getPlayerId());
             if (p != null) result.computeIfAbsent(link.getCompetitorId(), k -> new ArrayList<>())
-                .add(new TeamMemberVo(p.getId().toString(), p.getName(), p.getAvatar()));
+                .add(new TeamMemberVo(p.getId().toString(), p.getName(), p.getAvatar(), captured));
         }
         return result;
     }
@@ -422,7 +424,7 @@ public class StageRosterService {
                 .eq(TCompetitor::getStageId, stageId)
                 .orderByAsc(TCompetitor::getSeedRank)
                 .orderByAsc(TCompetitor::getId));
-            var lineups = teams(comps.stream().map(TCompetitor::getId).toList());
+            var lineups = teams(comps.stream().map(TCompetitor::getId).toList(), false);
             int seated = 0;
             for (TCompetitor c : comps) {
                 if (OutcomeStatusEnum.WITHDRAWN.getCode().equals(c.getOutcomeStatus())) {
@@ -460,7 +462,7 @@ public class StageRosterService {
         Map<Long, TCompetitor> sourceById = sourceIds.isEmpty() ? Map.of()
             : competitorMapper.selectByIds(sourceIds).stream()
                 .collect(Collectors.toMap(TCompetitor::getId, c -> c, (a, b) -> a));
-        var lineups = teams(sourceIds);
+        var lineups = teams(sourceIds, true);
         List<StageParticipantsVo.Participant> seatedItems = new ArrayList<>();
         List<StageParticipantsVo.Participant> holdingItems = new ArrayList<>();
         for (TStageRosterEntry e : entries) {
@@ -534,7 +536,7 @@ public class StageRosterService {
                 .eq(TCompetitor::getStageId, stageId)
                 .orderByAsc(TCompetitor::getSeedRank)
                 .orderByAsc(TCompetitor::getId));
-            var lineups = teams(snapshot.stream().map(TCompetitor::getId).toList());
+            var lineups = teams(snapshot.stream().map(TCompetitor::getId).toList(), false);
             for (TCompetitor c : snapshot) {
                 if (OutcomeStatusEnum.WITHDRAWN.getCode().equals(c.getOutcomeStatus())) {
                     continue;
@@ -580,7 +582,7 @@ public class StageRosterService {
         Map<Long, TCompetitor> sourceById = sourceIds.isEmpty() ? Map.of()
             : competitorMapper.selectByIds(sourceIds).stream()
                 .collect(Collectors.toMap(TCompetitor::getId, c -> c, (a, b) -> a));
-        var lineups = teams(sourceIds);
+        var lineups = teams(sourceIds, true);
         long playerCount = 0;
         for (TStageRosterEntry e : entries) {
             if (!StageConstants.SLOT_PLAYER.equals(e.getSlotKind())) {
@@ -676,7 +678,7 @@ public class StageRosterService {
     public RosterCandidatesVo candidates(Long stageId) {
         var result = groups.candidates(stageId);
         var candidates = result.getGroups().stream().flatMap(g -> g.getCompetitors().stream()).toList();
-        var lineups = teams(candidates.stream().map(TCompetitorVo::getId).distinct().toList());
+        var lineups = teams(candidates.stream().map(TCompetitorVo::getId).distinct().toList(), true);
         candidates.forEach(c -> c.setName(TeamMemberVo.displayName(lineups.get(c.getId()), c.getName())));
         return result;
     }

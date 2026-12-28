@@ -90,7 +90,8 @@ public class TCompetitorServiceImpl implements ITCompetitorService {
             LambdaQueryWrapper<TCompetitorMember> memberLqw = Wrappers.lambdaQuery();
             memberLqw.in(TCompetitorMember::getCompetitorId, competitorIds);
             memberLqw.orderByAsc(TCompetitorMember::getId);
-            List<TCompetitorMemberVo> members = competitorMemberMapper.selectVoList(memberLqw);
+            List<TCompetitorMemberVo> members = competitorMemberMapper.selectVoList(memberLqw).stream()
+                .filter(m -> !"CAPTURED".equals(m.getRole())).toList();
 
             if (!members.isEmpty()) {
                 // 收集所有 playerId

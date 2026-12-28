@@ -1,14 +1,14 @@
 <template>
   <div class="stage-config">
     <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-6">
-      <h3 class="text-sm font-bold text-neutral-400 uppercase tracking-wider mb-6 flex items-center gap-2"><Trophy class="w-4 h-4" /> 淘汰赛配置</h3>
+      <h3 class="text-sm font-bold text-neutral-400 uppercase tracking-wider mb-6 flex items-center gap-2"><Trophy class="w-4 h-4" /> {{ props.stage.stageMode === 'CAPTURE' ? '俘虏赛' : '淘汰赛' }}配置</h3>
 
       <div class="space-y-6">
         <!-- STARTED 模式: 创建+初始配置只读展示 -->
         <template v-if="currentMode === ConfigMode.STARTED">
           <!-- 模板信息 -->
           <div class="bg-black/50 border border-neutral-800 rounded-lg p-4">
-            <div class="text-xs text-neutral-500 mb-2">淘汰赛模板</div>
+            <div class="text-xs text-neutral-500 mb-2">对阵模板</div>
             <div class="text-lg font-medium text-amber-500">{{ getTemplateLabel(config.template) }}</div>
             <div class="text-xs text-neutral-500 mt-1">{{ getTemplateDetail(config.template) }}</div>
           </div>
@@ -68,7 +68,7 @@
             <div class="text-xs text-neutral-500 mb-3">创建配置（锁定）</div>
             <div class="grid grid-cols-3 gap-4">
               <div>
-                <div class="text-xs text-neutral-500 mb-1">淘汰赛模板</div>
+                <div class="text-xs text-neutral-500 mb-1">对阵模板</div>
                 <div class="text-lg font-medium text-amber-500">{{ getTemplateLabel(config.template) }}</div>
                 <div class="text-[10px] text-neutral-600">{{ getTemplateDetail(config.template) }}</div>
               </div>
@@ -94,7 +94,7 @@
           <!-- 模板选择 (创建配置,创建后锁定) -->
           <div v-if="currentMode === ConfigMode.CREATE" class="bg-black/50 border border-neutral-800 rounded-lg p-4">
             <div class="text-xs text-neutral-500 mb-3">创建配置</div>
-            <label class="text-xs text-neutral-500 mb-2 block">淘汰赛模板</label>
+            <label class="text-xs text-neutral-500 mb-2 block">对阵模板</label>
             <div class="grid grid-cols-4 gap-3">
               <div
                 v-for="template in templates"
@@ -205,7 +205,7 @@
               <label class="text-xs text-neutral-500 mb-2 block">晋级规则</label>
               <div class="bg-black border border-neutral-700 rounded-lg p-4 space-y-3">
                 <!-- 季军仅在半决赛(4 队)出现;GUEST/种子相关配置在中间态处理 -->
-                <label v-if="config.teamsCount === 4" class="flex items-center justify-between">
+                <label v-if="config.teamsCount === 4 && props.stage.stageMode !== 'CAPTURE'" class="flex items-center justify-between">
                   <span class="text-xs text-neutral-500">季军赛</span>
                   <input type="checkbox" v-model="config.playThirdPlace" class="accent-amber-500 w-4 h-4" @change="handleUpdate" />
                 </label>
@@ -344,7 +344,7 @@ const inferTemplate = (teams: number, advance: number): KnockoutTemplate => {
 // 序列化为包裹式 RuleConfigHolder(对齐后端)
 const serializeConfig = () => {
   return JSON.stringify({
-    mode: 'KNOCKOUT',
+    mode: props.stage.stageMode,
     format: config.value.format,
     knockout: {
       template: config.value.template,
@@ -352,7 +352,7 @@ const serializeConfig = () => {
       advanceCount: config.value.advanceCount,
       pairingMode: config.value.pairingMode || defaultPairing.value,
       publishMode: config.value.publishMode,
-      thirdPlaceMatch: config.value.playThirdPlace
+      thirdPlaceMatch: props.stage.stageMode !== 'CAPTURE' && config.value.playThirdPlace
     },
     // 打分机制由赛制决定(淘汰赛=判胜负平),不作为用户配置项
     scoring: { ...config.value.scoring, type: 'WIN_LOSS_DRAW', matchMode: 'STANDARD' }

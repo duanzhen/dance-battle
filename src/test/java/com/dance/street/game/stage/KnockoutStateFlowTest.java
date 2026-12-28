@@ -2,12 +2,15 @@ package com.dance.street.game.stage;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.dance.street.game.domain.TCompetitor;
+import com.dance.street.game.domain.TCompetitorMember;
 import com.dance.street.game.domain.bo.CheckInBo;
 import com.dance.street.game.service.ITPlayerService;
 import com.dance.street.game.domain.TPlayer;
+import com.dance.street.game.mapper.TCompetitorMemberMapper;
 import com.dance.street.game.mapper.TPlayerMapper;
 import com.dance.street.game.roster.StageRosterService;
 import com.dance.street.game.service.ITMatchService;
+import com.dance.street.game.stage.knockout.CaptureStage;
 import com.dance.street.game.domain.TMatch;
 import com.dance.street.game.domain.TMatchParticipant;
 import com.dance.street.game.domain.TMatchRound;
@@ -93,7 +96,9 @@ class KnockoutStateFlowTest {
     private MatchExecutionService matchResultService;
 
     @Autowired private ITPlayerService playerService;
+    @Autowired private CaptureStage capture;
     @Autowired private TPlayerMapper players;
+    @Autowired private TCompetitorMemberMapper members;
     @Autowired private StageRosterService roster;
     @Autowired private ITMatchService matchService;
 
@@ -105,14 +110,14 @@ class KnockoutStateFlowTest {
     }
 
     private TStageVo newKnockoutStage(Long tid, String name, int teams, int advance, boolean thirdPlace) {
-        return newBattleStage(tid, name, teams, advance, thirdPlace, null);
+        return newBattleStage(tid, name, teams, advance, thirdPlace, "KNOCKOUT", null);
     }
 
-    private TStageVo newBattleStage(Long tid, String name, int teams, int advance, boolean thirdPlace, Long after) {
+    private TStageVo newBattleStage(Long tid, String name, int teams, int advance, boolean thirdPlace, String mode, Long after) {
         TStageBo bo = new TStageBo();
         bo.setTournamentId(tid);
         bo.setName(name);
-        bo.setStageMode("KNOCKOUT");
+        bo.setStageMode(mode);
         bo.setAfterStageId(after);
         bo.setMembers(2L);
         bo.setStatus(StageConstants.STAGE_DRAFT);
@@ -120,7 +125,7 @@ class KnockoutStateFlowTest {
         bo.setTeamCountEnd((long) advance);
         bo.setIsInitialized(0L);
         String third = thirdPlace ? ",\"thirdPlaceMatch\":true" : "";
-        bo.setRuleConfig("{\"mode\":\"KNOCKOUT\",\"knockout\":{\"teamsCount\":" + teams
+        bo.setRuleConfig("{\"mode\":\"" + mode + "\",\"knockout\":{\"teamsCount\":" + teams
             + ",\"advanceCount\":" + advance + ",\"format\":\"BO1\",\"pairingMode\":\"SEED\"" + third
             + "},\"scoring\":{\"matchMode\":\"STANDARD\"}}");
         return stageService.insertByBo(bo);
@@ -401,8 +406,8 @@ class KnockoutStateFlowTest {
     @Test
     void teamsKeepOneSeatAndAllPlayersThroughFinal() {
         Long tid = newTournament("双人赛");
-        Long stage = newBattleStage(tid, "半决赛", 4, 2, false, null).getId();
-        Long target = newBattleStage(tid, "决赛", 2, 1, false, stage).getId();
+        Long stage = newBattleStage(tid, "半决赛", 4, 2, false, "KNOCKOUT", null).getId();
+        Long target = newBattleStage(tid, "决赛", 2, 1, false, "KNOCKOUT", stage).getId();
         for (int i = 1; i <= 4; i++) {
             Long team = checkIn(tid, i, null);
             assertEquals(team, checkIn(tid, i, team));
@@ -428,6 +433,52 @@ class KnockoutStateFlowTest {
         assertEquals(1, matchesOf(target).size());
         finishByDirector(matchesOf(target).getFirst().getId());
         assertTrue(stageService.completeStage(target).getCompleted());
+    }
+
+    @Test
+    void captureAndPromote() {
+        Long tid = newTournament("俘虏赛");
+        Long stage = newBattleStage(tid, "4进2", 4, 2, false, "CAPTURE", null).getId();
+        Long target = newBattleStage(tid, "决赛", 2, 1, false, "KNOCKOUT", stage).getId();
+        for (int i = 1; i <= 4; i++) {
+            Long team = checkIn(tid, i, null);
+            if (i == 2 || i == 3) assertEquals(team, checkIn(tid, i, team));
+        }
+        stageService.startStage(stage);
+        List<TMatch> games = matchesOf(stage);
+        for (var game : games) finishByDirector(game.getId());
+        Long first = games.getFirst().getId();
+        var auto = matchService.queryById(first);
+        assertEquals(auto.getRightMembers().getFirst().playerId(), auto.getCapturedPlayer().playerId());
+        assertEquals(1, auto.getLeftMembers().size());
+        assertEquals(false, stageService.completeStage(stage).getCompleted());
+        Long second = games.get(1).getId();
+        var game = matchService.queryById(second);
+        assertThrows(ServiceException.class, () -> capture.capture(second, Long.valueOf(game.getLeftMembers().getFirst().playerId())));
+        for (var choice : game.getRightMembers()) capture.capture(second, Long.valueOf(choice.playerId()));
+        Long winner = game.getLeftCompetitorId();
+        assertEquals(3, roster.teams(List.of(winner), true).get(winner).size());
+        assertEquals(2, matchService.queryById(second).getLeftMembers().size());
+        assertEquals(game.getRightMembers().getLast().playerId(), matchService.queryById(second).getCapturedPlayer().playerId());
+        matchResultService.resetMatch(first);
+        assertEquals(1, roster.teams(List.of(auto.getLeftCompetitorId()), true).get(auto.getLeftCompetitorId()).size());
+        matchResultService.cancelStartMatch(first);
+        finishByDirector(first);
+        assertTrue(stageService.completeStage(stage).getCompleted());
+        assertThrows(ServiceException.class, () -> capture.capture(second, Long.valueOf(game.getRightMembers().getFirst().playerId())));
+        assertEquals(2, roster.previewAssembled(target).getItems().size());
+        assertEquals(3, roster.previewAssembled(target).getItems().stream()
+            .filter(item -> winner.equals(item.getSourceCompetitorId())).findFirst().orElseThrow().getMembers().size());
+        assertEquals(2, stageService.getPreBracket(target).getSeededCompetitors().size());
+        assertEquals(2, roster.applyRoster(target));
+        TCompetitor next = competitorMapper.selectOne(Wrappers.<TCompetitor>lambdaQuery()
+            .eq(TCompetitor::getStageId, target).eq(TCompetitor::getSourceCompetitorId, winner));
+        assertEquals(1L, next.getType());
+        assertEquals(3, members.selectCount(Wrappers.<TCompetitorMember>lambdaQuery()
+            .eq(TCompetitorMember::getCompetitorId, next.getId()).eq(TCompetitorMember::getRole, "MEMBER")));
+        stageService.startStage(target);
+        var finalMatch = matchService.queryById(matchesOf(target).getFirst().getId());
+        assertEquals(5, finalMatch.getLeftMembers().size() + finalMatch.getRightMembers().size());
     }
 
     private Long checkIn(Long tournament, int number, Long team) {

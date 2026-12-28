@@ -24,13 +24,22 @@
             :style="playerClass('LEFT')"
           >
             <!-- 照片区域固定正方形:背景色铺满,人像 object-contain 居中内嵌;50% 圆角裁成圆形 -->
-            <div v-if="leftMembers.length > 1" class="team-grid" :style="{ height: avatarBoxStyle.height, gridTemplateColumns: 'repeat(' + Math.min(3, leftMembers.length) + ', minmax(0, 1fr))' }">
-              <div v-for="p in leftMembers" :key="p.playerId" class="team-person">
-                <img v-if="p.avatar" :src="p.avatar" :style="{ ...avatarBoxStyle, height: '100%' }" class="min-h-0 max-w-full object-contain" @error="onImgError" />
-                <strong v-if="showPlayerNameEnabled" :style="nameBgStyle('LEFT')" :class="leftLead ? 'text-amber-300' : 'text-white'">{{ p.name }}</strong>
+            <div v-if="leftMembers.length > 1" class="team-space" :style="{ height: avatarBoxStyle.height }">
+              <div class="team-ring">
+                <div v-for="(p, i) in leftMembers" :key="p.playerId" class="team-person"
+                  :data-player="p.playerId" :style="ringSeat(i, leftMembers.length)">
+                  <div class="team-photo" :style="{ ...avatarBoxStyle, height: '100%' }">
+                    <span v-if="showPlayerNameEnabled && !p.avatar">{{ p.name?.slice(0, 1) }}</span>
+                    <img v-if="p.avatar" :src="p.avatar" @error="onImgError" />
+                  </div>
+                  <strong v-if="showPlayerNameEnabled" :style="nameBgStyle('LEFT')" :class="leftLead ? 'text-amber-300' : 'text-white'">
+                    {{ p.name }}
+                  </strong>
+                </div>
               </div>
             </div>
-            <div v-else class="aspect-square max-w-full flex items-center justify-center overflow-hidden" :style="avatarBoxStyle">
+            <div v-else class="aspect-square max-w-full flex items-center justify-center overflow-hidden"
+              :data-player="leftMembers[0]?.playerId" :style="avatarBoxStyle">
               <img v-if="leftAvatar" :src="leftAvatar" class="w-full h-full object-contain" @error="onImgError" />
             </div>
             <span
@@ -64,13 +73,22 @@
             :style="playerClass('RIGHT')"
           >
             <!-- 照片区域固定正方形:背景色铺满,人像 object-contain 居中内嵌;50% 圆角裁成圆形 -->
-            <div v-if="rightMembers.length > 1" class="team-grid" :style="{ height: avatarBoxStyle.height, gridTemplateColumns: 'repeat(' + Math.min(3, rightMembers.length) + ', minmax(0, 1fr))' }">
-              <div v-for="p in rightMembers" :key="p.playerId" class="team-person">
-                <img v-if="p.avatar" :src="p.avatar" :style="{ ...avatarBoxStyle, height: '100%' }" class="min-h-0 max-w-full object-contain" @error="onImgError" />
-                <strong v-if="showPlayerNameEnabled" :style="nameBgStyle('RIGHT')" :class="rightLead ? 'text-amber-300' : 'text-white'">{{ p.name }}</strong>
+            <div v-if="rightMembers.length > 1" class="team-space" :style="{ height: avatarBoxStyle.height }">
+              <div class="team-ring">
+                <div v-for="(p, i) in rightMembers" :key="p.playerId" class="team-person"
+                  :data-player="p.playerId" :style="ringSeat(i, rightMembers.length)">
+                  <div class="team-photo" :style="{ ...avatarBoxStyle, height: '100%' }">
+                    <span v-if="showPlayerNameEnabled && !p.avatar">{{ p.name?.slice(0, 1) }}</span>
+                    <img v-if="p.avatar" :src="p.avatar" @error="onImgError" />
+                  </div>
+                  <strong v-if="showPlayerNameEnabled" :style="nameBgStyle('RIGHT')" :class="rightLead ? 'text-amber-300' : 'text-white'">
+                    {{ p.name }}
+                  </strong>
+                </div>
               </div>
             </div>
-            <div v-else class="aspect-square max-w-full flex items-center justify-center overflow-hidden" :style="avatarBoxStyle">
+            <div v-else class="aspect-square max-w-full flex items-center justify-center overflow-hidden"
+              :data-player="rightMembers[0]?.playerId" :style="avatarBoxStyle">
               <img v-if="rightAvatar" :src="rightAvatar" class="w-full h-full object-contain" @error="onImgError" />
             </div>
             <span
@@ -339,6 +357,7 @@
 </template>
 
 <script setup lang="ts">
+import { ringSeat } from './ring';
 import { teamName } from '../../team';
 import { ref, reactive, watch, onMounted, onUnmounted, computed } from 'vue';
 import { useRoute } from 'vue-router';
@@ -877,26 +896,52 @@ const outcomeText = (o: string) =>
 </script>
 
 <style scoped>
-.team-grid {
+.team-space {
+  container-type: size;
+  width: 100%;
   display: grid;
-  width: 96%;
-  grid-auto-rows: minmax(0, 1fr);
-  gap: 2%;
+  place-items: center;
+}
+.team-ring {
+  position: relative;
+  width: min(96cqw, 96cqh);
+  aspect-ratio: 1;
 }
 .team-person {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  min-height: 0;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  aspect-ratio: 1;
+  container-type: inline-size;
+}
+.team-photo {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #202638;
+  color: #e2e8f0;
+  font-size: 36cqw;
+  box-shadow: inset 0 0 0 2px #ffffff40;
+}
+.team-photo img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .team-person strong {
-  font-size: clamp(14px, 2.4vw, 52px);
-  padding: 0.08em 0.3em;
-  border-radius: 0.25em;
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13cqw;
+  line-height: 1.2;
+  padding: 0.15em 0.3em;
+  border-radius: 0.3em;
   text-align: center;
-  max-width: 100%;
+  max-width: 110%;
   overflow-wrap: anywhere;
+  text-shadow: 0 1px 4px #000;
 }
 /* 场次出现/消失:淡入淡出,避免透明度瞬间跳变 */
 .fade-enter-active,

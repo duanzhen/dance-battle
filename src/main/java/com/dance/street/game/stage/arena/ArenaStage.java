@@ -18,6 +18,7 @@ import com.dance.street.game.domain.vo.StageCompleteVo;
 import com.dance.street.game.stage.RuleConfigHolder;
 import com.dance.street.game.stage.RuleConfigParser;
 import com.dance.street.game.common.StageConstants;
+import com.dance.street.game.common.MatchScoreResult;
 import com.dance.street.game.common.enums.MatchModeEnum;
 import com.dance.street.game.common.enums.MatchOutcomeEnum;
 import com.dance.street.game.common.enums.OutcomeStatusEnum;
@@ -26,6 +27,7 @@ import com.dance.street.game.mapper.TCompetitorMemberMapper;
 import com.dance.street.game.mapper.TPlayerMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.dromara.common.redis.utils.RedisUtils;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
 import org.springframework.stereotype.Service;
@@ -42,7 +44,7 @@ import java.util.stream.Collectors;
 
 /**
  * 擂台赛黑盒实现:
- * 轮转队列回放与胜场积分计算、逐场开赛、永久/临时弃权同场补位、总览视图与擂主夺冠结算。
+ * 轮转队列回放与胜场积分计算、逐场开赛、弃权即结算当前场(对手胜不计分)、总览视图与擂主夺冠结算。
  */
 @Slf4j
 @Service
@@ -50,8 +52,6 @@ import java.util.stream.Collectors;
 public class ArenaStage extends AbstractBattleStage {
 
     public static final Comparator<TCompetitor> SEED_COMPARATOR = DEFAULT_SEED_COMPARATOR;
-
-    private static final String ARENA_SKIP_PREFIX = "ARENA_SKIP:";
 
     private final TCompetitorMemberMapper competitorMemberMapper;
     private final TPlayerMapper playerMapper;
@@ -81,6 +81,14 @@ public class ArenaStage extends AbstractBattleStage {
                                            SubmitResultBo bo, LongConsumer completeStageCallback) {
         if (bo.getOutcomes() == null || bo.getOutcomes().isEmpty()) {
             throw new ServiceException("擂台赛须提交胜负或平局判定");
+        }
+        // 弃权场被重置后重新提交正常结果,应恢复为计分场次。
+        if (StageConstants.MATCH_GAMING.equals(match.getStatus())
+            && StageConstants.MATCH_TYPE_ARENA_FORFEIT.equals(match.getMatchType())) {
+            matchMapper.update(null, Wrappers.<TMatch>lambdaUpdate()
+                .eq(TMatch::getId, match.getId())
+                .set(TMatch::getMatchType, StageConstants.MATCH_TYPE_NORMAL));
+            match.setMatchType(StageConstants.MATCH_TYPE_NORMAL);
         }
         return super.submitMatchResult(match, stage, bo, completeStageCallback);
     }
@@ -160,8 +168,8 @@ public class ArenaStage extends AbstractBattleStage {
         if (OutcomeStatusEnum.WITHDRAWN.getCode().equals(comp.getOutcomeStatus())) {
             return;
         }
+        settleCurrentForfeitIfParticipating(stageId, competitorId);
         writeCompetitorResult(competitorId, OutcomeStatusEnum.WITHDRAWN.getCode(), null);
-        replaceArenaMatchParticipant(stageId, competitorId);
         log.info("擂台赛[{}]参赛选手[{}]弃权,不再参与排队", stageId, competitorId);
         tournamentEventNotifier.notify(stage.getTournamentId(), stageId, null, "stage");
     }
@@ -179,13 +187,17 @@ public class ArenaStage extends AbstractBattleStage {
         if (OutcomeStatusEnum.WITHDRAWN.getCode().equals(comp.getOutcomeStatus())) {
             throw new ServiceException("该选手已永久弃权,无法临时弃权");
         }
-        long matchCount = matchMapper.selectCount(Wrappers.<TMatch>lambdaQuery().eq(TMatch::getStageId, stageId));
-        TCompetitor upd = new TCompetitor();
-        upd.setId(competitorId);
-        upd.setRemark(appendArenaSkipMark(comp.getRemark(), matchCount));
-        competitorMapper.updateById(upd);
-        replaceArenaMatchParticipant(stageId, competitorId);
-        log.info("擂台赛[{}]选手[{}]临时弃权,排到队尾,同场次下一位补位", stageId, competitorId);
+        TMatch current = currentGamingMatch(stageId);
+        if (current == null) {
+            throw new ServiceException("当前没有进行中的对决,无法临时弃权");
+        }
+        ArenaSlotPair pair = currentArenaSlotPair(current.getId(), competitorId);
+        if (pair == null) {
+            throw new ServiceException("该选手不在当前对决中,无法临时弃权");
+        }
+        settleArenaForfeitMatch(current, pair.opponent().getCompetitorId(), competitorId);
+        log.info("擂台赛[{}]选手[{}]临时弃权,当前场判对手[{}]胜但不计分", stageId, competitorId,
+            pair.opponent().getCompetitorId());
         tournamentEventNotifier.notify(stage.getTournamentId(), stageId, null, "stage");
     }
 
@@ -240,12 +252,6 @@ public class ArenaStage extends AbstractBattleStage {
 
     // ==================== 擂台轮转队列与积分回放 ====================
 
-    public record ArenaSkipMark(long timestamp, int boundary) {
-    }
-
-    private record SkipEvent(Long competitorId, int applyAfter, long timestamp) {
-    }
-
     public List<Long> computeArenaQueue(Long stageId) {
         List<TCompetitor> comps = competitorMapper.selectList(Wrappers.<TCompetitor>lambdaQuery()
             .eq(TCompetitor::getStageId, stageId)
@@ -261,6 +267,7 @@ public class ArenaStage extends AbstractBattleStage {
         List<TMatch> settled = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
             .eq(TMatch::getStageId, stageId)
             .eq(TMatch::getStatus, StageConstants.MATCH_SETTLED)
+            .orderByAsc(TMatch::getDisplayRow)
             .orderByAsc(TMatch::getId));
         Map<Long, List<TMatchParticipant>> partsByMatch = new HashMap<>();
         if (!settled.isEmpty()) {
@@ -273,27 +280,8 @@ public class ArenaStage extends AbstractBattleStage {
                     .add(p));
         }
 
-        long totalMatches = matchMapper.selectCount(Wrappers.<TMatch>lambdaQuery().eq(TMatch::getStageId, stageId));
-        List<SkipEvent> skips = new ArrayList<>();
-        for (TCompetitor c : comps) {
-            ArenaSkipMark mark = arenaSkipMark(c);
-            if (mark == null) {
-                continue;
-            }
-            int boundary = mark.boundary() > totalMatches ? 0 : mark.boundary();
-            skips.add(new SkipEvent(c.getId(), Math.min(boundary, settled.size()), mark.timestamp()));
-        }
-        skips.sort(Comparator.comparingInt(SkipEvent::applyAfter).thenComparingLong(SkipEvent::timestamp));
-
-        int cursor = 0;
-        for (int i = 0; i <= settled.size(); i++) {
-            if (i > 0) {
-                replaySettledMatch(queue, partsByMatch.getOrDefault(settled.get(i - 1).getId(), List.of()));
-            }
-            while (cursor < skips.size() && skips.get(cursor).applyAfter() <= i) {
-                moveToTail(queue, skips.get(cursor).competitorId());
-                cursor++;
-            }
+        for (TMatch match : settled) {
+            replaySettledMatch(queue, partsByMatch.getOrDefault(match.getId(), List.of()));
         }
         return queue;
     }
@@ -308,11 +296,8 @@ public class ArenaStage extends AbstractBattleStage {
                 if (Long.valueOf(1L).equals(p.getDisplaySlotIndex())) defender = p.getCompetitorId();
                 else if (Long.valueOf(2L).equals(p.getDisplaySlotIndex())) challenger = p.getCompetitorId();
             }
-            if (defender == null || challenger == null || !queue.contains(defender) || !queue.contains(challenger)) {
-                return;
-            }
-            moveToTail(queue, defender);
-            moveToTail(queue, challenger);
+            if (defender != null) moveToTail(queue, defender);
+            if (challenger != null) moveToTail(queue, challenger);
             return;
         }
         Long winner = null, loser = null;
@@ -321,11 +306,10 @@ public class ArenaStage extends AbstractBattleStage {
             if (MatchOutcomeEnum.WIN.getCode().equals(p.getOutcomeStatus())) winner = p.getCompetitorId();
             else if (MatchOutcomeEnum.LOSS.getCode().equals(p.getOutcomeStatus())) loser = p.getCompetitorId();
         }
-        if (winner == null || loser == null || !queue.contains(winner) || !queue.contains(loser)) {
-            return;
-        }
-        moveToHead(queue, winner);
-        moveToTail(queue, loser);
+        // 永久弃权者不会出现在初始队列里,但同场仍可能留下胜负结果:
+        // 在队列中的胜者照常回队首,败者照常回队尾,不能因为另一方已被排除就整场跳过。
+        if (winner != null) moveToHead(queue, winner);
+        if (loser != null) moveToTail(queue, loser);
     }
 
     private static void moveToHead(List<Long> queue, Long competitorId) {
@@ -349,7 +333,14 @@ public class ArenaStage extends AbstractBattleStage {
         TStage stage = stageMapper.selectById(stageId);
         RuleConfigHolder rc = stage != null ? RuleConfigParser.parse(stage.getRuleConfig()) : null;
         boolean drawBothScore = rc == null || !Boolean.FALSE.equals(rc.getDrawBothScore());
-        List<Long> matchIds = matches.stream().map(TMatch::getId).toList();
+        // 弃权场只决定轮转方向,不产生胜场积分。
+        List<Long> matchIds = matches.stream()
+            .filter(m -> !StageConstants.MATCH_TYPE_ARENA_FORFEIT.equals(m.getMatchType()))
+            .map(TMatch::getId)
+            .toList();
+        if (matchIds.isEmpty()) {
+            return wins;
+        }
         for (TMatchParticipant p : participantMapper.selectList(Wrappers.<TMatchParticipant>lambdaQuery()
             .in(TMatchParticipant::getMatchId, matchIds)
             .eq(TMatchParticipant::getOutcomeStatus, MatchOutcomeEnum.WIN.getCode()))) {
@@ -369,110 +360,71 @@ public class ArenaStage extends AbstractBattleStage {
         return wins;
     }
 
-    public ArenaSkipMark arenaSkipMark(TCompetitor c) {
-        String r = c.getRemark();
-        if (r == null || r.isBlank()) {
-            return null;
-        }
-        int idx = r.lastIndexOf(ARENA_SKIP_PREFIX);
-        if (idx < 0) {
-            return null;
-        }
-        try {
-            String[] seg = r.substring(idx + ARENA_SKIP_PREFIX.length()).split(";")[0].trim().split(":");
-            long ts = Long.parseLong(seg[0].trim());
-            int boundary = seg.length > 1 ? Integer.parseInt(seg[1].trim()) : 0;
-            return new ArenaSkipMark(ts, Math.max(0, boundary));
-        } catch (NumberFormatException e) {
-            return null;
-        }
+    private TMatch currentGamingMatch(Long stageId) {
+        List<TMatch> gaming = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
+            .eq(TMatch::getStageId, stageId)
+            .eq(TMatch::getStatus, StageConstants.MATCH_GAMING)
+            .orderByAsc(TMatch::getDisplayRow)
+            .orderByAsc(TMatch::getId));
+        return gaming.isEmpty() ? null : gaming.get(0);
     }
 
-    public String appendArenaSkipMark(String remark, long boundary) {
-        String mark = ARENA_SKIP_PREFIX + System.currentTimeMillis() + ":" + Math.max(0L, boundary);
-        return (remark == null || remark.isBlank()) ? mark : remark + ";" + mark;
+    private record ArenaSlotPair(TMatchParticipant participant, TMatchParticipant opponent) {
     }
 
-    private void replaceArenaMatchParticipant(Long stageId, Long withdrawnId) {
-        List<Long> gamingMatchIds = matchMapper.selectList(Wrappers.<TMatch>lambdaQuery()
-                .eq(TMatch::getStageId, stageId)
-                .eq(TMatch::getStatus, StageConstants.MATCH_GAMING)
-                .select(TMatch::getId))
-            .stream().map(TMatch::getId).toList();
-        Map<Long, List<TMatchParticipant>> partsByMatch = gamingMatchIds.isEmpty() ? Map.of()
-            : participantMapper.selectList(Wrappers.<TMatchParticipant>lambdaQuery()
-                    .in(TMatchParticipant::getMatchId, gamingMatchIds)
-                    .orderByAsc(TMatchParticipant::getDisplaySlotIndex))
-                .stream()
-                .filter(p -> p.getMatchId() != null)
-                .collect(Collectors.groupingBy(TMatchParticipant::getMatchId));
-        Long matchId = null, withdrawnSlot = null, otherId = null;
-        for (Long mid : gamingMatchIds) {
-            for (TMatchParticipant p : partsByMatch.getOrDefault(mid, List.of())) {
-                if (p.getCompetitorId() == null) continue;
-                if (p.getCompetitorId().equals(withdrawnId)) {
-                    matchId = mid;
-                    withdrawnSlot = p.getDisplaySlotIndex();
-                } else {
-                    otherId = p.getCompetitorId();
-                }
-            }
-            if (matchId != null) break;
+    private ArenaSlotPair currentArenaSlotPair(Long matchId, Long competitorId) {
+        List<TMatchParticipant> parts = participantMapper.selectList(Wrappers.<TMatchParticipant>lambdaQuery()
+            .eq(TMatchParticipant::getMatchId, matchId)
+            .isNotNull(TMatchParticipant::getCompetitorId)
+            .orderByAsc(TMatchParticipant::getDisplaySlotIndex));
+        TMatchParticipant participant = parts.stream()
+            .filter(p -> competitorId.equals(p.getCompetitorId()))
+            .findFirst().orElse(null);
+        if (participant == null) {
+            return null;
         }
-        if (matchId == null || withdrawnSlot == null) {
+        TMatchParticipant opponent = parts.stream()
+            .filter(p -> !competitorId.equals(p.getCompetitorId()))
+            .findFirst().orElse(null);
+        return opponent == null ? null : new ArenaSlotPair(participant, opponent);
+    }
+
+    /** 永久弃权仅在选手正在当前对决中时结算弃权胜;不在场时只退出队列。 */
+    private void settleCurrentForfeitIfParticipating(Long stageId, Long competitorId) {
+        TMatch current = currentGamingMatch(stageId);
+        if (current == null) {
             return;
         }
+        ArenaSlotPair pair = currentArenaSlotPair(current.getId(), competitorId);
+        if (pair == null) {
+            return;
+        }
+        settleArenaForfeitMatch(current, pair.opponent().getCompetitorId(), competitorId);
+    }
+
+    private void settleArenaForfeitMatch(TMatch match, Long winnerId, Long loserId) {
         List<Long> roundIds = matchRoundMapper.selectList(Wrappers.<TMatchRound>lambdaQuery()
-                .eq(TMatchRound::getMatchId, matchId)
+                .eq(TMatchRound::getMatchId, match.getId())
                 .select(TMatchRound::getId))
             .stream().map(TMatchRound::getId).toList();
         if (!roundIds.isEmpty()) {
             roundScoreMapper.delete(Wrappers.<TRoundScore>lambdaQuery().in(TRoundScore::getRoundId, roundIds));
         }
-        List<Long> queue = computeArenaQueue(stageId);
-        Long otherFinal = otherId;
-        Long replacement = queue.stream()
-            .filter(id -> !id.equals(withdrawnId) && (otherFinal == null || !id.equals(otherFinal)))
-            .findFirst().orElse(null);
-        if (Long.valueOf(1L).equals(withdrawnSlot)) {
-            if (otherId == null) {
-                participantMapper.delete(Wrappers.<TMatchParticipant>lambdaQuery()
-                    .eq(TMatchParticipant::getMatchId, matchId)
-                    .eq(TMatchParticipant::getDisplaySlotIndex, 1L));
-            } else {
-                participantMapper.update(null, Wrappers.<TMatchParticipant>lambdaUpdate()
-                    .set(TMatchParticipant::getCompetitorId, otherId)
-                    .eq(TMatchParticipant::getMatchId, matchId)
-                    .eq(TMatchParticipant::getDisplaySlotIndex, 1L));
-                if (replacement != null) {
-                    participantMapper.update(null, Wrappers.<TMatchParticipant>lambdaUpdate()
-                        .set(TMatchParticipant::getCompetitorId, replacement)
-                        .eq(TMatchParticipant::getMatchId, matchId)
-                        .eq(TMatchParticipant::getDisplaySlotIndex, 2L));
-                } else {
-                    participantMapper.delete(Wrappers.<TMatchParticipant>lambdaQuery()
-                        .eq(TMatchParticipant::getMatchId, matchId)
-                        .eq(TMatchParticipant::getDisplaySlotIndex, 2L));
-                }
-            }
-        } else {
-            if (replacement != null) {
-                participantMapper.update(null, Wrappers.<TMatchParticipant>lambdaUpdate()
-                    .set(TMatchParticipant::getCompetitorId, replacement)
-                    .eq(TMatchParticipant::getMatchId, matchId)
-                    .eq(TMatchParticipant::getDisplaySlotIndex, 2L));
-            } else {
-                participantMapper.delete(Wrappers.<TMatchParticipant>lambdaQuery()
-                    .eq(TMatchParticipant::getMatchId, matchId)
-                    .eq(TMatchParticipant::getDisplaySlotIndex, 2L));
-            }
-        }
-        participantMapper.update(null, Wrappers.<TMatchParticipant>lambdaUpdate()
-            .set(TMatchParticipant::getOutcomeStatus, MatchOutcomeEnum.PENDING.getCode())
-            .set(TMatchParticipant::getScoreValue, null)
-            .eq(TMatchParticipant::getMatchId, matchId));
-        log.info("擂台赛[{}]弃权选手[{}](slot{})由[{}]补位(同一场次,对手={})",
-            stageId, withdrawnId, withdrawnSlot, replacement, otherId);
+
+        MatchScoreResult winner = new MatchScoreResult();
+        winner.setCompetitorId(winnerId);
+        winner.setOutcomeStatus(MatchOutcomeEnum.WIN.getCode());
+        MatchScoreResult loser = new MatchScoreResult();
+        loser.setCompetitorId(loserId);
+        loser.setOutcomeStatus(MatchOutcomeEnum.LOSS.getCode());
+        batchWriteParticipantScores(match.getId(), List.of(winner, loser), true);
+
+        matchMapper.update(null, Wrappers.<TMatch>lambdaUpdate()
+            .eq(TMatch::getId, match.getId())
+            .set(TMatch::getMatchType, StageConstants.MATCH_TYPE_ARENA_FORFEIT)
+            .set(TMatch::getResultJson, null));
+        markMatchSettled(match);
+        RedisUtils.deleteObject("arena:revote:" + match.getId());
     }
 
     private ArenaOverviewVo.CompetitorInfo toArenaCompetitor(Long competitorId,

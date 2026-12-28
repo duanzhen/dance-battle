@@ -515,7 +515,7 @@
                   }"
                 >
                   <template v-if="match.status === 'GAMING'"> <span class="w-1 h-1 rounded-full bg-neutral-900 animate-pulse"></span> LIVE </template>
-                  <template v-else>{{ match.status === 'SETTLED' ? '已结束' : '待开始' }}</template>
+                  <template v-else>{{ match.status === 'SETTLED' ? (match.matchType === 'ARENA_FORFEIT' ? '弃权胜' : '已结束') : '待开始' }}</template>
                 </span>
               </div>
               <!-- 淘汰赛 BO:待开始始终可见(含 BO1)并可临时改本场;开赛后只展示实际 BO,不可再改 -->
@@ -937,7 +937,7 @@
     </div>
   </div>
 
-  <!-- 临时弃权弹窗:选择哪位选手本轮跳过(排到队尾,后续仍参与排名) -->
+  <!-- 临时弃权弹窗:当前场判对手胜但不计分,弃权者排到队尾 -->
   <div v-if="tempWithdrawVisible" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
     <div class="w-full max-w-sm bg-neutral-900 border border-neutral-700 rounded-xl p-4">
       <h4 class="text-sm font-bold text-neutral-200 mb-3">当前对决 · 选择临时弃权选手</h4>
@@ -958,7 +958,7 @@
         </button>
         <p v-if="!arenaQueue.length" class="text-xs text-neutral-500 text-center py-4">当前无进行中对决</p>
       </div>
-      <p class="text-[10px] text-neutral-500 mt-2">临时弃权:该选手跳过本轮、排到队尾,后续仍参与排名。</p>
+      <p class="text-[10px] text-neutral-500 mt-2">临时弃权:当前场立即结算为对手胜但不计分;该选手排到队尾,后续仍参与排名。</p>
       <div class="flex justify-end gap-2 mt-4">
         <button class="px-4 py-2 rounded-lg text-xs text-neutral-400 hover:bg-neutral-800" @click="tempWithdrawVisible = false">取消</button>
         <button
@@ -1207,6 +1207,7 @@ interface MatchInfo {
   id: string;
   name: string;
   status: string;
+  matchType?: string;
   leftName: string;
   rightName: string;
   leftCompetitorId?: string | number | null;
@@ -1429,7 +1430,7 @@ const refRows = (r: any): { refereeId?: string | number; refereeName?: string; s
 };
 /** 海选:本赛段计划晋级总人数(取自场次上的同口径字段) */
 const auditionStageAdvanceCount = computed(() => Number(matches.value[0]?.stageAdvanceCount) || 0);
-/** 临时弃权(擂台赛):按钮唤起弹窗,选择哪位选手本轮跳过(排到队尾,后续仍参与排名) */
+/** 临时弃权(擂台赛):当前场判对手胜但不计分,弃权者排到队尾(后续仍参与排名) */
 // 自由对抗:本赛段选手(选人对战 / 勾选晋级)
 const isFreeMatchStage = computed(() => currentStage.value?.stageMode === 'FREE_MATCH');
 const freeMatchCompetitors = ref<any[]>([]);
@@ -1590,6 +1591,7 @@ const loadMatchesForStage = async (stageId: string) => {
         id: String(m.id),
         name: m.name || `场次 #${m.id}`,
         status: m.status || 'PENDING',
+        matchType: m.matchType || 'NORMAL',
         leftName: m.leftName || m.teamA || '',
         rightName: m.rightName || m.teamB || '',
         leftCompetitorId: m.leftCompetitorId ?? null,
@@ -2131,12 +2133,12 @@ const openTempWithdraw = async () => {
   }
 };
 
-/** 确认临时弃权:选手本轮跳过、排到队尾,后续仍参与排名 */
+/** 确认临时弃权:当前场判对手胜但不计分,弃权者排到队尾 */
 const confirmTempWithdraw = async () => {
   const stage = currentStage.value;
   if (!stage || tempWithdrawTarget.value == null) return;
   const target = arenaQueue.value.find((c) => String(c.competitorId) === String(tempWithdrawTarget.value));
-  if (!(await askConfirm(`确认「${target?.name || '该选手'}」临时弃权?将跳过本轮、排到队尾,后续仍参与排名。`))) return;
+  if (!(await askConfirm(`确认「${target?.name || '该选手'}」临时弃权?当前场将判对手胜但不计分,该选手排到队尾后继续参与排名。`))) return;
   try {
     await directorArenaTempWithdraw(stage.id, tempWithdrawTarget.value);
     tempWithdrawVisible.value = false;

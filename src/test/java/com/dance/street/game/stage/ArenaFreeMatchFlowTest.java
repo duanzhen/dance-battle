@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -205,26 +204,46 @@ class ArenaFreeMatchFlowTest {
         assertEquals(Long.valueOf(1L), champion.getFinalRank(), "两连胜的擂主应为冠军");
     }
 
-    /** 擂台赛弃权:临时弃权者被换下当前对决并排队尾;永久弃权者退出队列。 */
+    /** 擂台赛临时弃权:立即结算当前场为弃权胜(不计分),弃权者排到队尾;永久弃权者退出队列。 */
     @Test
-    void arenaWithdrawReplacesAndExcludes() {
+    void arenaTempWithdrawSettlesForfeitWithoutPoints() {
         Long tid = newTournament("擂台弃权");
         TStageVo stage = newStage(tid, "擂台赛", "ARENA", 4, 1, arenaRule());
         List<Long> ids = new java.util.ArrayList<>();
         for (int i = 1; i <= 4; i++) {
             ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i));
         }
+        TCompetitor remarkPatch = new TCompetitor();
+        remarkPatch.setId(ids.get(1));
+        remarkPatch.setRemark("保留选手备注");
+        competitorMapper.updateById(remarkPatch);
 
         stageService.startStage(stage.getId());
         TMatch current = matchesOf(stage.getId()).get(0);
         assertEquals(ids.get(1), realParticipants(current.getId()).get(1).getCompetitorId());
 
-        // 临时弃权:当前对决里被替换,后续仍排队
+        // 临时弃权:当前场立即结算为对手胜(不计分),不再换人续打
         arenaStageService.tempWithdrawArenaCompetitor(stage.getId(), ids.get(1));
-        List<TMatchParticipant> after = realParticipants(current.getId());
-        assertEquals(2, after.size(), "补位后仍应是 2 人对决");
-        assertTrue(after.stream().noneMatch(p -> ids.get(1).equals(p.getCompetitorId())),
-            "临时弃权者应被换下当前对决");
+        TMatch forfeit = matchMapper.selectById(current.getId());
+        assertEquals(StageConstants.MATCH_SETTLED, forfeit.getStatus(), "弃权应直接结束当前场");
+        assertEquals(StageConstants.MATCH_TYPE_ARENA_FORFEIT, forfeit.getMatchType(),
+            "弃权场应以独立场次类型标记,供队列回放和积分排除使用");
+        Map<Long, String> outcomes = new HashMap<>();
+        for (TMatchParticipant p : realParticipants(current.getId())) {
+            outcomes.put(p.getCompetitorId(), p.getOutcomeStatus());
+            assertNull(p.getScoreValue(), "弃权胜不应产生分数");
+        }
+        assertEquals("WIN", outcomes.get(ids.get(0)), "对手应记胜");
+        assertEquals("LOSS", outcomes.get(ids.get(1)), "临时弃权者应记负");
+
+        ArenaOverviewVo afterTemp = arenaStageService.getArenaOverview(stage.getId());
+        assertNull(afterTemp.getCurrentMatch(), "当前场结束后不应仍有进行中对决");
+        assertEquals(ids.get(1), afterTemp.getQueue().get(afterTemp.getQueue().size() - 1).getCompetitorId(),
+            "临时弃权者应排到队尾");
+        assertTrue(afterTemp.getQueue().stream().allMatch(c -> c.getPoints() == null || c.getPoints() == 0),
+            "弃权场对手记胜但不加积分");
+        assertEquals("保留选手备注", competitorMapper.selectById(ids.get(1)).getRemark(),
+            "弃权不得再写入 t_competitor.remark");
 
         // 永久弃权:标记 WITHDRAWN,不再出现在队列中
         arenaStageService.withdrawArenaCompetitor(stage.getId(), ids.get(3));
@@ -237,10 +256,7 @@ class ArenaFreeMatchFlowTest {
     }
 
     /**
-     * 临时弃权只跳过一轮:该选手排到队尾后仍会回到轮转队列上场比赛。
-     *
-     * <p>回归:旧实现每次重算队列都把弃权者摘出队列、再追加到末尾,而标记永不过期,
-     * 导致被临时弃权的人永远排在队尾、再也上不了场。</p>
+     * 临时弃权按弃权场计入回放:该选手排到队尾后仍会回到轮转队列上场比赛。
      */
     @Test
     void arenaTempWithdrawSkipsOneRoundThenReturns() {
@@ -258,6 +274,8 @@ class ArenaFreeMatchFlowTest {
             "被临时弃权的应是队次(挑战者)");
 
         arenaStageService.tempWithdrawArenaCompetitor(stage.getId(), skipped);
+        assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(first.getId()).getStatus(),
+            "临时弃权后第一场应已结算");
 
         ArenaOverviewVo now = arenaStageService.getArenaOverview(stage.getId());
         assertEquals(skipped, now.getQueue().get(now.getQueue().size() - 1).getCompetitorId(),
@@ -283,6 +301,101 @@ class ArenaFreeMatchFlowTest {
             }
         }
         assertTrue(playedAgain, "临时弃权的选手应在若干场后重新上场,不能被永久钉在队尾");
+    }
+
+    /** 连续弃权场全部参与回放；重置赛段后旧弃权状态随场次一起消失。 */
+    @Test
+    void arenaForfeitReplaySurvivesMultipleRoundsButNotReset() {
+        Long tid = newTournament("擂台连续弃权重置");
+        TStageVo stage = newStage(tid, "擂台赛", "ARENA", 4, 1, arenaRule());
+        List<Long> ids = new java.util.ArrayList<>();
+        for (int i = 1; i <= 4; i++) {
+            ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i));
+        }
+
+        stageService.startStage(stage.getId());
+        TMatch first = matchesOf(stage.getId()).get(0);
+        arenaStageService.tempWithdrawArenaCompetitor(stage.getId(), ids.get(1));
+        assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(first.getId()).getStatus());
+
+        arenaStageService.startNextArenaMatch(stage.getId());
+        TMatch second = matchesOf(stage.getId()).stream()
+            .filter(m -> StageConstants.MATCH_GAMING.equals(m.getStatus()))
+            .findFirst().orElseThrow();
+        assertEquals(ids.get(2), realParticipants(second.getId()).get(1).getCompetitorId(),
+            "第一场弃权结算后,应由队列下一位开下一场");
+        arenaStageService.tempWithdrawArenaCompetitor(stage.getId(), ids.get(2));
+
+        ArenaOverviewVo afterTwo = arenaStageService.getArenaOverview(stage.getId());
+        assertEquals(List.of(ids.get(0), ids.get(3), ids.get(1), ids.get(2)),
+            afterTwo.getQueue().stream().map(ArenaOverviewVo.CompetitorInfo::getCompetitorId).toList(),
+            "第二场结算后应保留两场弃权的先后回放");
+        assertTrue(afterTwo.getQueue().stream().allMatch(c -> c.getPoints() == null || c.getPoints() == 0),
+            "两场弃权均不计分");
+
+        stageService.resetStageToDraft(stage.getId());
+        stageService.startStage(stage.getId());
+        TMatch recreated = matchesOf(stage.getId()).get(0);
+        List<TMatchParticipant> participants = realParticipants(recreated.getId());
+        assertEquals(ids.get(0), participants.get(0).getCompetitorId(), "重置后队列恢复初始种子顺序");
+        assertEquals(ids.get(1), participants.get(1).getCompetitorId(), "旧弃权状态不得残留到新赛程");
+    }
+
+    /** 永久弃权发生在当前对决中:同样按弃权场结算、不计分,随后退出队列。 */
+    @Test
+    void arenaPermanentWithdrawInCurrentMatchSettlesForfeit() {
+        Long tid = newTournament("擂台当前场永久弃权");
+        TStageVo stage = newStage(tid, "擂台赛", "ARENA", 4, 1, arenaRule());
+        List<Long> ids = new java.util.ArrayList<>();
+        for (int i = 1; i <= 4; i++) {
+            ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i));
+        }
+
+        stageService.startStage(stage.getId());
+        TMatch current = matchesOf(stage.getId()).get(0);
+        arenaStageService.withdrawArenaCompetitor(stage.getId(), ids.get(0));
+
+        TMatch forfeit = matchMapper.selectById(current.getId());
+        assertEquals(StageConstants.MATCH_SETTLED, forfeit.getStatus());
+        assertEquals(StageConstants.MATCH_TYPE_ARENA_FORFEIT, forfeit.getMatchType());
+        Map<Long, String> outcomes = new HashMap<>();
+        for (TMatchParticipant p : realParticipants(current.getId())) {
+            outcomes.put(p.getCompetitorId(), p.getOutcomeStatus());
+        }
+        assertEquals("WIN", outcomes.get(ids.get(1)), "对手应因对方永久弃权记胜");
+        assertEquals("LOSS", outcomes.get(ids.get(0)), "永久弃权者记负");
+        assertEquals(OutcomeStatusEnum.WITHDRAWN.getCode(),
+            competitorMapper.selectById(ids.get(0)).getOutcomeStatus());
+
+        ArenaOverviewVo overview = arenaStageService.getArenaOverview(stage.getId());
+        assertTrue(overview.getQueue().stream().noneMatch(c -> ids.get(0).equals(c.getCompetitorId())));
+        assertTrue(overview.getQueue().stream().allMatch(c -> c.getPoints() == null || c.getPoints() == 0),
+            "当前场按弃权结算但不计分");
+    }
+
+    /** 弃权场被重置后重新提交正常赛果,应恢复为普通计分场次。 */
+    @Test
+    void arenaForfeitMatchResetRestoresNormalScoring() {
+        Long tid = newTournament("擂台弃权场重置");
+        TStageVo stage = newStage(tid, "擂台赛", "ARENA", 4, 1, arenaRule());
+        List<Long> ids = new java.util.ArrayList<>();
+        for (int i = 1; i <= 4; i++) {
+            ids.add(insertPending(tid, stage.getId(), "选手" + i, String.valueOf(i), i));
+        }
+
+        stageService.startStage(stage.getId());
+        TMatch first = matchesOf(stage.getId()).get(0);
+        arenaStageService.tempWithdrawArenaCompetitor(stage.getId(), ids.get(1));
+        assertEquals(0, arenaStageService.arenaPoints(stage.getId()).getOrDefault(ids.get(0), 0),
+            "弃权场初始不计分");
+
+        matchResultService.resetMatch(first.getId());
+        finishInPlace(first.getId());
+        TMatch settled = matchMapper.selectById(first.getId());
+        assertEquals(StageConstants.MATCH_TYPE_NORMAL, settled.getMatchType(),
+            "正常提交结果后应恢复普通场次类型");
+        assertEquals(1, arenaStageService.arenaPoints(stage.getId()).getOrDefault(ids.get(0), 0),
+            "恢复普通场次后胜者正常加分");
     }
 
     /**

@@ -36,6 +36,8 @@ public final class StageConstants {
     public static final String MATCH_TYPE_NORMAL = "NORMAL";
     /** 同分加赛(二海/三海…):由结算时按晋级线同分自动创建 */
     public static final String MATCH_TYPE_TIEBREAKER = "TIEBREAKER";
+    /** 擂台赛弃权结算:对手记胜、弃权者记负,但胜场不加分 */
+    public static final String MATCH_TYPE_ARENA_FORFEIT = "ARENA_FORFEIT";
 
     /** 默认打分维度 */
     public static final String DIMENSION_MAIN = "MAIN";

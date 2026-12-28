@@ -160,8 +160,8 @@ public class DirectorController {
     }
 
     /**
-     * 擂台赛临时弃权:该选手本轮跳过、排到队尾,后续仍参与排队与排名;
-     * 进行中的对决包含该选手时作废,队列下一位顶上来
+     * 擂台赛临时弃权:当前对决立即结算为对手胜但不计分,
+     * 该选手排到队尾,后续仍参与轮转与排名
      */
     @Log(title = "导播台擂台临时弃权", businessType = BusinessType.UPDATE)
     @PostMapping("/stage/{id}/arena-temp-withdraw")

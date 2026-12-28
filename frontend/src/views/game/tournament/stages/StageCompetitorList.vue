@@ -207,7 +207,7 @@
                   <button
                     v-if="isArena && competitor.outcomeStatus !== 'WITHDRAWN'"
                     class="flex-shrink-0 px-1.5 py-0.5 rounded text-[10px] bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20 disabled:opacity-40"
-                    title="弃权(不再参与排队,进行中作废并由下一位补位)"
+                    title="弃权(不再参与排队;若正在进行中的对决,判对手胜但不计分)"
                     :disabled="withdrawingId === competitor.id"
                     @click="handleWithdraw(competitor)"
                   >
@@ -399,7 +399,7 @@ const editingName = ref('');
 const savingRename = ref(false);
 const withdrawingId = ref<string | number | null>(null);
 
-// 擂台赛:支持参赛选手弃权(弃权后不再参与排队,进行中作废并由下一位补位)
+// 擂台赛:支持参赛选手弃权(弃权后不再参与排队;正在进行中的对决按弃权胜结算但不计分)
 const isArena = computed(() => props.stageMode === 'ARENA');
 
 // GUEST 可加入/可排位窗口:赛段处于规划中(DRAFT),且名单尚未被锁定。
@@ -568,7 +568,7 @@ const visibleCount = computed(() => displayList.value.length);
 const isGuest = (competitor: CompetitorVO) =>
   competitor.entryTag === 'GUEST' || competitor.remark === 'GUEST';
 
-/** 展示备注:过滤内部使用的临时弃权标记(ARENA_SKIP:xxx) */
+/** 展示备注:兼容过滤旧版本写在备注里的内部临时弃权标记 */
 const remarkText = (remark?: string) =>
   (remark || '')
     .split(';')
@@ -641,7 +641,7 @@ const saveRename = async () => {
 
 const handleWithdraw = async (competitor: CompetitorVO) => {
   try {
-    await ElMessageBox.confirm(`确认「${competitor.name}」弃权?弃权后不可撤销,不再参与擂台排队;若正在对决,该场作废并由队列下一位补位。`, '确认弃权', {
+    await ElMessageBox.confirm(`确认「${competitor.name}」弃权?弃权后不可撤销,不再参与擂台排队;若正在对决,当前场判对手胜但不计分。`, '确认弃权', {
       type: 'warning',
       confirmButtonText: '确认弃权',
       cancelButtonText: '取消'

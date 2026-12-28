@@ -69,8 +69,8 @@ public class TMatch extends TenantEntity {
     private String matchMode;
 
     /**
-     * 场次性质:NORMAL=正常场次(圈/对阵/擂台/自由对抗),TIEBREAKER=同分加赛(二海/三海…)。
-     * 加赛判断一律以本列为准,不依赖备注文本。
+     * 场次性质:NORMAL=正常场次(圈/对阵/擂台/自由对抗),TIEBREAKER=同分加赛(二海/三海…),
+     * ARENA_FORFEIT=擂台弃权结算(对手记胜但不加积分)。加赛判断一律以本列为准,不依赖备注文本。
      */
     private String matchType;
 

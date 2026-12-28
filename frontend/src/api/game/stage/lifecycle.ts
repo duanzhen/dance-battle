@@ -61,7 +61,7 @@ export const assignCompetitorsCircle = (
   });
 };
 
-/** 擂台赛参赛选手弃权:弃权后不再参与排队;进行中的对决包含该选手时作废并下一位补位 */
+/** 擂台赛参赛选手弃权:弃权后不再参与排队;正在进行中的对决按对手胜、不计分结算 */
 export const withdrawArenaCompetitor = (stageId: string | number, competitorId: string | number) => {
   return request({
     url: `/game/stage/${stageId}/competitor/${competitorId}/withdraw`,

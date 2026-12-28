@@ -87,7 +87,7 @@ export function directorArenaNext(id: string | number) {
   });
 }
 
-/** 擂台赛临时弃权:该选手本轮跳过、排到队尾,后续仍参与排队与排名 */
+/** 擂台赛临时弃权:当前场判对手胜但不计分,该选手排到队尾后继续参与排队与排名 */
 export function directorArenaTempWithdraw(id: string | number, competitorId: string | number) {
   return directorRequest({
     url: `/game/director/stage/${id}/arena-temp-withdraw`,

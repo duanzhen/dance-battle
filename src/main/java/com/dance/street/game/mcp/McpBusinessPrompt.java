@@ -164,9 +164,10 @@ public class McpBusinessPrompt {
           平局时原擂主与挑战者都排到队尾并保持相对顺序。当前已有 GAMING 对局时不能开下一场。
         - 判分：对局通常为 STANDARD；多裁判需要收齐投票，票数持平时综合判 DRAW。
           同样支持 AUTO/MANUAL/DIRECTOR 发布模式，MANUAL 必须再 publish_result。
-        - 弃权：manage_stages.withdraw_competitor 是永久弃权，立即退出队列且不进入最终排名；
-          进行中若有该选手，同场由队列下一位补位。temp_withdraw_competitor 是临时跳过一轮，
-          选手被移到队尾一次，之后继续轮转。不要把临时弃权当成永久 WITHDRAWN。
+        - 弃权：若正在进行中的对决包含该选手，当前场立即按弃权结算：对手记 WIN、弃权者记 LOSS，
+          但该场不产生胜场积分。manage_stages.withdraw_competitor 是永久弃权，随后立即退出队列且
+          不进入最终排名；temp_withdraw_competitor 是临时跳过一轮，弃权者排到队尾一次，之后继续轮转。
+          临时弃权不是永久 WITHDRAWN；弃权会直接结束当前场，不再同场补位。
         - 结束：至少完成一场对决且没有 GAMING 场次后才能 complete。结算时当前队列首位成为冠军并 ADVANCE，
           其余选手按胜场积分排序后淘汰；drawBothScore 明确设为 false 时平局双方都不加分，
           未配置或 true 时平局双方各得 1 分。用 arena_overview 检查实时队列、积分和当前对阵。

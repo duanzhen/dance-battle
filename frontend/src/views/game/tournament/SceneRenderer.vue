@@ -37,8 +37,6 @@
           :ref="(el: any) => setWidgetRef(el, widgets.id)"
           v-bind="widgetProps(widgets)"
           :widget-id="String(widgets.id)"
-          @update:endAt="(v: number | null) => persistWidgetConfig(widgets, { endAt: v })"
-          @update:remainMs="(v: number | null) => persistWidgetConfig(widgets, { remainMs: v })"
           @update:playback="(p: Record<string, unknown>) => persistWidgetConfig(widgets, p)"
           class="w-full h-full"
         />
@@ -92,6 +90,7 @@ import MatchDetailWidget from './widgets/MatchDetailWidget.vue';
 import ImageWidget from './widgets/ImageWidget.vue';
 import VideoWidget from './widgets/VideoWidget.vue';
 import TextWidget from './widgets/TextWidget.vue';
+import { queuePlayback } from '@/utils/widgetPlayback';
 import TimerWidget from './widgets/TimerWidget.vue';
 import ScoreboardWidget from './widgets/ScoreboardWidget.vue';
 import ArenaWidget from './widgets/ArenaWidget.vue';
@@ -165,14 +164,22 @@ const canControlWidget = computed(() => editable.value);
 // 从 sceneConfig 中读取缩略图数据（缩略图模式使用）
 const thumbnailData = computed(() => props.sceneConfig.thumbnailData);
 
-// 解析 widget 的 dataConfig 为 props
+// 避免播放消息导致其他组件的数组和对象属性被重新解析，触发无关的 watcher。
+const parsedConfigs = new WeakMap<SceneElement, { raw: string; value: Record<string, unknown> }>();
 const widgetProps = (widget: SceneElement): Record<string, unknown> => {
-  let parsed: Record<string, unknown> = {};
-  try {
-    parsed = JSON.parse(widget.dataConfig || '{}');
-  } catch {
-    parsed = {};
+  const raw = widget.dataConfig;
+  let cached = parsedConfigs.get(widget);
+  if (!cached || cached.raw !== raw) {
+    let value = {};
+    try {
+      value = JSON.parse(raw || '{}') ?? {};
+    } catch {
+      // 配置损坏时使用默认值
+    }
+    cached = { raw, value };
+    parsedConfigs.set(widget, cached);
   }
+  const parsed = cached.value;
   // 统一注入 tournamentId:优先组件配置 → 场景/路由,保证大屏投射窗口也能拿到赛事上下文
   const merged: Record<string, unknown> = {
     ...parsed,
@@ -184,65 +191,18 @@ const widgetProps = (widget: SceneElement): Record<string, unknown> => {
   return merged;
 };
 
-/**
- * 组件在查看模式里改写自己的配置(目前只有倒计时:开始/暂停把 endAt / remainMs 写回配置)。
- *
- * <p>只有管理端编辑画布会触发(大屏投射端只读,不展示控制按钮)。写入走管理端窄接口
- * {@code /game/visWidget/{id}/timer-state}:只改 endAt/remainMs,锁定控件也允许,
- * 落库后由后端广播 sceneUpdate 让大屏重载配置继续走。</p>
- *
- * <p>本地先改一份:同一帧内后续读取(以及组件重新挂载)能立刻看到新配置。</p>
- */
-const persistWidgetConfig = async (widget: SceneElement, patch: Record<string, unknown>) => {
-  let config: Record<string, unknown> = {};
+// 管理端立即显示操作结果，每次只提交一份完整播放状态。
+const persistWidgetConfig = (widget: SceneElement, patch: Record<string, unknown>) => {
+  if (!canControlWidget.value || (widget.type !== 'VIDEO' && widget.type !== 'TIMER')) return;
+  let config = {};
   try {
     config = JSON.parse(widget.dataConfig || '{}');
   } catch {
-    config = {};
+    // 损坏的配置按空对象恢复
   }
   widget.dataConfig = JSON.stringify({ ...config, ...patch });
-
-  try {
-    if (widget.type === 'VIDEO') {
-      // 视频:一次提交整份播放状态
-      const body: {
-        videoPlaying?: boolean;
-        videoStartedAt?: number | null;
-        videoPositionMs?: number | null;
-        videoCarouselIndex?: number | null;
-      } = {};
-      if ('videoPlaying' in patch) {
-        body.videoPlaying = patch.videoPlaying as boolean;
-      }
-      if ('videoStartedAt' in patch) {
-        body.videoStartedAt = (patch.videoStartedAt as number | null) ?? null;
-      }
-      if ('videoPositionMs' in patch) {
-        body.videoPositionMs = (patch.videoPositionMs as number | null) ?? null;
-      }
-      if ('videoCarouselIndex' in patch) {
-        body.videoCarouselIndex = (patch.videoCarouselIndex as number | null) ?? null;
-      }
-      if (Object.keys(body).length > 0) {
-        await updateWidgetVideoState(widget.id, body);
-      }
-      return;
-    }
-    // 倒计时:只提交本次真正变化的键,避免把另一键冲成 null
-    const body: { endAt?: number | null; remainMs?: number | null } = {};
-    if ('endAt' in patch) {
-      body.endAt = (patch.endAt as number | null) ?? null;
-    }
-    if ('remainMs' in patch) {
-      body.remainMs = (patch.remainMs as number | null) ?? null;
-    }
-    if (Object.keys(body).length > 0) {
-      await updateWidgetTimerState(widget.id, body);
-    }
-  } catch (e) {
-    // 落库失败不回滚本地状态:现场优先"屏幕上是对的",下一次操作会再写一次
-    console.warn('[SceneRenderer] 播放状态回写失败', e);
-  }
+  const save = widget.type === 'VIDEO' ? updateWidgetVideoState : updateWidgetTimerState;
+  void queuePlayback(widget.id, () => save(widget.id, patch));
 };
 
 // --- 基础逻辑 ---

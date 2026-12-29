@@ -778,6 +778,10 @@ public class TournamentSseEmitterManager extends AbstractSseEmitterManager {
             return;
         }
 
+        publishToScreens(tournamentId, String.format("{\"sceneId\":\"%s\",\"type\":\"sceneUpdate\"}", sceneId));
+    }
+
+    public void publishToScreens(String tournamentId, String message) {
         try {
             // 从Redis获取该赛事的所有活跃屏幕
             String tournamentScreensKey = TOURNAMENT_SCREENS_KEY_PREFIX + tournamentId;
@@ -788,15 +792,14 @@ public class TournamentSseEmitterManager extends AbstractSseEmitterManager {
                 return;
             }
 
-            // 向该赛事的所有屏幕发送场景更新消息
-            String message = String.format("{\"sceneId\":\"%s\",\"type\":\"sceneUpdate\"}", sceneId);
+            // 向该赛事的所有屏幕发送消息
             TournamentSseMessageDto sseMessage = new TournamentSseMessageDto();
             sseMessage.setMessage(message);
             sseMessage.setScreenIds(new java.util.ArrayList<>(screenIds));
             publishMessage(sseMessage);
-            log.info("发送场景更新通知到赛事所有屏幕 tournamentId:{} sceneId:{} screenIds:{}", tournamentId, sceneId, screenIds);
+            log.info("发送消息到赛事所有屏幕 tournamentId:{} screenIds:{}", tournamentId, screenIds);
         } catch (Exception e) {
-            log.error("发送场景更新通知失败 tournamentId:{} sceneId:{}", tournamentId, sceneId, e);
+            log.error("发送消息失败 tournamentId:{}", tournamentId, e);
         }
     }
 

@@ -138,6 +138,7 @@
 import { ref, reactive, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { Maximize } from 'lucide-vue-next';
+import { applyPlayback, type PlaybackMessage } from '@/utils/widgetPlayback';
 import { subscribeChannel } from '@/utils/sseChannel';
 import type { SseStatus } from '@/utils/sseChannel';
 import SseLiveBadge from '@/components/SseLiveBadge/index.vue';
@@ -271,6 +272,12 @@ const isInvalidSceneId = (sceneId: any): boolean => {
 // 处理屏幕消息
 const handleScreenMessage = (message: any) => {
   switch (message.type) {
+    case 'widgetPlayback': {
+      const id = String(message.sceneId);
+      applyPlayback(renderedScenes[id]?.config.widgets, message);
+      pendingScenes.get(id)?.playback.set(String(message.widgetId), message);
+      break;
+    }
     case 'sceneSwitch':
       if (isInvalidSceneId(message.sceneId)) {
         console.log('[ProjectionView] 收到无效 sceneId，屏幕已关闭');
@@ -285,8 +292,8 @@ const handleScreenMessage = (message: any) => {
         console.log('[ProjectionView] 收到无效 sceneId，屏幕已关闭');
         requestSceneClear();
       } else if (message.sceneId) {
-        isScreenClosed.value = false;
-        void updateScene(String(message.sceneId));
+        const id = String(message.sceneId);
+        if (renderedScenes[id] || pendingScenes.has(id)) void updateScene(id);
       }
       break;
     case 'SCREEN_CLEARED':
@@ -391,29 +398,12 @@ const preloadImages = (sceneConfig: SceneConfig): Promise<void> => {
   });
 };
 
-/**
- * 加载并切换到一个场景。
- *
- * @param sceneId     目标场景
- * @param stillLatest 判断这次请求是否仍是最新一次投射(加载是异步的,期间可能又来新的投射);
- *                    已被取代时保留缓存但不切到屏幕上,由排队的下一次请求决定最终画面。
- */
-const loadScene = async (sceneId: string, stillLatest: () => boolean) => {
-  try {
-    // 如果场景已渲染，直接切换(仍要服从投射顺序:已被更新的请求取代就不落地)
-    if (renderedScenes[sceneId]) {
-      if (!stillLatest()) {
-        console.log(`[ProjectionView] 场景 ${sceneId} 已被更新的投射取代，跳过切换`);
-        return;
-      }
-      console.log(`[ProjectionView] 场景 ${sceneId} 已缓存，直接切换`);
-      currentSceneId.value = sceneId;
-      loading.value = false;
-      return;
-    }
+// 每个场景只保留最近一次加载，在请求期间收到的播放状态优先于接口快照。
+const pendingScenes = new Map<string, { playback: Map<string, PlaybackMessage>; request: Promise<void> }>();
 
-    console.log(`[ProjectionView] 正在加载场景 ${sceneId}...`);
-
+const updateScene = (sceneId: string) => {
+  const playback = new Map<string, PlaybackMessage>();
+  const request = (async () => {
     // 从 API 加载场景
     const sceneResponse = await getVisScene(sceneId);
     if (!sceneResponse.data) {
@@ -451,14 +441,49 @@ const loadScene = async (sceneId: string, stillLatest: () => boolean) => {
       }))
     };
 
-    console.log(`[ProjectionView] 场景 ${sceneId} 配置加载完成，包含 ${sceneConfig.widgets.length} 个组件`);
+    if (pendingScenes.get(sceneId)?.playback !== playback) return;
+    for (const message of playback.values()) applyPlayback(sceneConfig.widgets, message);
+    const existing = renderedScenes[sceneId];
+    if (existing) existing.config = sceneConfig;
+    else renderedScenes[sceneId] = { config: sceneConfig, isReady: false };
+  })().catch(error => {
+    console.error('[ProjectionView] 更新场景配置失败:', error);
+  }).finally(() => {
+    if (pendingScenes.get(sceneId)?.playback === playback) pendingScenes.delete(sceneId);
+  });
+  pendingScenes.set(sceneId, { playback, request });
+  return request;
+};
 
-    // 先添加到缓存（但标记为未就绪）
-    renderedScenes[sceneId] = {
-      config: sceneConfig,
-      isReady: false
-    };
+/**
+ * 加载并切换到一个场景。
+ *
+ * @param sceneId     目标场景
+ * @param stillLatest 判断这次请求是否仍是最新一次投射(加载是异步的,期间可能又来新的投射);
+ *                    已被取代时保留缓存但不切到屏幕上,由排队的下一次请求决定最终画面。
+ */
+const loadScene = async (sceneId: string, stillLatest: () => boolean) => {
+  try {
+    // 如果场景已渲染，直接切换(仍要服从投射顺序:已被更新的请求取代就不落地)
+    if (renderedScenes[sceneId]) {
+      if (!stillLatest()) {
+        console.log(`[ProjectionView] 场景 ${sceneId} 已被更新的投射取代，跳过切换`);
+        return;
+      }
+      console.log(`[ProjectionView] 场景 ${sceneId} 已缓存，直接切换`);
+      // 重连时服务端会重发 sceneSwitch，补齐断线期间错过的状态。
+      void updateScene(sceneId);
+      currentSceneId.value = sceneId;
+      loading.value = false;
+      return;
+    }
 
+    console.log(`[ProjectionView] 正在加载场景 ${sceneId}...`);
+
+    await updateScene(sceneId);
+    while (pendingScenes.has(sceneId)) await pendingScenes.get(sceneId)!.request;
+    const sceneConfig = renderedScenes[sceneId]?.config;
+    if (!sceneConfig) return;
     console.log(`[ProjectionView] 场景 ${sceneId} 已添加到缓存，开始预加载图片...`);
 
     // 预加载图片
@@ -498,68 +523,6 @@ const handleRendered = (sceneId: string) => {
   }
 };
 
-// 更新场景配置（不切换场景，只更新配置）
-const updateScene = async (sceneId: string) => {
-  console.log(`[ProjectionView] 正在更新场景 ${sceneId} 的配置...`);
-
-  try {
-    // 从 API 加载场景
-    const sceneResponse = await getVisScene(sceneId);
-    if (!sceneResponse.data) {
-      throw new Error('场景不存在');
-    }
-
-    const scene = sceneResponse.data;
-
-    // 获取场景下的所有组件
-    const widgetsResponse = await listVisWidget({
-      tournamentId: scene.tournamentId,
-      sceneId: sceneId,
-      pageNum: 1,
-      pageSize: 1000
-    });
-
-    // 准备场景配置
-    const sceneConfig: SceneConfig = {
-      tournamentId: scene.tournamentId,
-      width: Number(scene.designWidth) || 1920,
-      height: Number(scene.designHeight) || 1080,
-      widgets: (widgetsResponse.data || []).map((widget: any) => ({
-        id: widget.id,
-        name: widget.name,
-        type: widget.type,
-        x: widget.x || 0,
-        y: widget.y || 0,
-        w: widget.w || 100,
-        h: widget.h || 100,
-        z: Number(widget.zIndex) || 1,
-        visible: widget.visible === 1,
-        locked: widget.locked === 1,
-        dataConfig: widget.dataConfig,
-        renderConfig: widget.renderConfig
-      }))
-    };
-
-    console.log(`[ProjectionView] 场景 ${sceneId} 配置更新完成，包含 ${sceneConfig.widgets.length} 个组件`);
-
-    // 如果场景已缓存，更新配置
-    if (renderedScenes[sceneId]) {
-      // 直接更新配置，Vue 的响应式会自动触发重新渲染
-      renderedScenes[sceneId].config = sceneConfig;
-      console.log(`[ProjectionView] 场景 ${sceneId} 配置已更新，触发重新渲染`);
-    } else {
-      // 如果场景未缓存，添加到缓存
-      renderedScenes[sceneId] = {
-        config: sceneConfig,
-        isReady: false
-      };
-      console.log(`[ProjectionView] 场景 ${sceneId} 未缓存，已添加到缓存`);
-    }
-  } catch (error) {
-    console.error('[ProjectionView] 更新场景配置失败:', error);
-  }
-};
-
 // 清除场景
 const clearScene = (setClosed = false) => {
   console.log('[ProjectionView] 清除投射');
@@ -570,6 +533,7 @@ const clearScene = (setClosed = false) => {
   isScreenClosed.value = setClosed;
 
   // 清空所有缓存的场景
+  pendingScenes.clear();
   Object.keys(renderedScenes).forEach((key) => {
     delete renderedScenes[key];
   });

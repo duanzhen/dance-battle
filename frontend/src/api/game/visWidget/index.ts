@@ -98,6 +98,7 @@ export const updateWidgetTimerState = (
   return request({
     url: `/game/visWidget/${id}/timer-state`,
     method: 'post',
+    headers: { repeatSubmit: false },
     data
   });
 };
@@ -118,6 +119,7 @@ export const updateWidgetVideoState = (
   return request({
     url: `/game/visWidget/${id}/video-state`,
     method: 'post',
+    headers: { repeatSubmit: false },
     data
   });
 };

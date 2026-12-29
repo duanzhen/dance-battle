@@ -106,6 +106,7 @@
 </template>
 
 <script setup lang="ts">
+import { timerDuration } from '@/utils/widgetPlayback';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import TextInput from './common/TextInput.vue';
 import ColorInput from './common/ColorInput.vue';
@@ -153,31 +154,15 @@ const emit = defineEmits<{
   'update:textAlign': [value: 'left' | 'center' | 'right'];
   'update:showTitle': [value: boolean];
   'update:showMilliseconds': [value: boolean];
-  /** 计时状态回写:endAt=结束时间戳(暂停/重置传 null) */
-  'update:endAt': [value: number | null];
-  /** 剩量回写:暂停时保存剩余毫秒(计时中/重置传 null) */
-  'update:remainMs': [value: number | null];
+  'update:playback': [value: { endAt: number | null; remainMs: number | null }];
 }>();
 
-// 内部选项状态
-const options = ref({
-  showTitle: props.showTitle ?? false,
-  showMilliseconds: props.showMilliseconds ?? false
-});
-
 const handleOptionUpdate = (key: string, value: boolean) => {
-  options.value[key as keyof typeof options.value] = value;
   emit(`update:${key}` as any, value);
 };
 
 // 计划时长(毫秒):配置里的 H/M/S/MS,任何计时操作都不改动它
-const totalTime = computed(() => {
-  const h = (props.hours || 0) * 3600 * 1000;
-  const m = (props.minutes || 0) * 60 * 1000;
-  const s = (props.seconds || 0) * 1000;
-  const ms = props.milliseconds || 0;
-  return h + m + s + ms;
-});
+const totalTime = computed(() => timerDuration(props));
 
 // 剩余时间
 const remainingTime = ref(totalTime.value);
@@ -201,7 +186,7 @@ const formattedTime = computed(() => {
 
   let timeStr = '';
 
-  if (options.value.showTitle && props.title) {
+  if (props.showTitle && props.title) {
     timeStr += props.title + ' ';
   }
 
@@ -210,7 +195,7 @@ const formattedTime = computed(() => {
   parts.push(`${m.toString().padStart(2, '0')}:`);
   parts.push(`${s.toString().padStart(2, '0')}`);
 
-  if (options.value.showMilliseconds) {
+  if (props.showMilliseconds) {
     parts.push(`.${ms.toString().padStart(3, '0')}`);
   }
 
@@ -276,19 +261,15 @@ const emitTimerState = (endAt: number | null, remainMs: number | null) => {
   if (!props.canControl) {
     return;
   }
-  emit('update:endAt', endAt);
-  emit('update:remainMs', remainMs);
+  emit('update:playback', { endAt, remainMs });
 };
 
 /** 按绝对结束时间推进:10ms 一跳只是为了显示毫秒,剩余时间始终由 endAt 推出来 */
 const tick = () => {
   remainingTime.value = Math.max(0, tickingEndAt - Date.now());
   if (remainingTime.value <= 0) {
-    // 走完:清掉结束时间(否则刷新后又会"续跑"一个已经结束的计时)
-    remainingTime.value = 0;
+    // 到期后由所有终端按同一个截止时间显示 0，避免旧窗口回写覆盖新一轮计时。
     clearTicking();
-    emitTimerState(null, 0);
-    console.log('Timer finished!');
   }
 };
 
@@ -324,6 +305,7 @@ const startTimer = () => {
  * 刷新后接着走;计划时长(hours/minutes/seconds/milliseconds)不受影响。</p>
  */
 const stopTimer = (persist = true) => {
+  if (isRunning.value) remainingTime.value = Math.max(0, tickingEndAt - Date.now());
   clearTicking();
   if (persist) {
     emitTimerState(null, Math.max(0, Math.round(remainingTime.value)));
@@ -346,41 +328,20 @@ const toggleTimer = () => {
   }
 };
 
-/**
- * 从配置恢复现场状态:
- * 有未到期的 endAt = 正在计时 → 直接续跑;否则用暂停剩余时长;都没有则用计划时长。
- */
+// 暂停、重置和到期都可从持久化状态恢复，接收端不会回写。
 const restoreFromConfig = () => {
+  if (props.mode === 'edit') return;
   const end = Number(props.endAt);
-  if (props.endAt != null && Number.isFinite(end) && end > Date.now()) {
-    runUntil(end);
+  if (Number.isFinite(end) && end > 0) {
+    if (!isRunning.value || tickingEndAt !== end) runUntil(end);
     return;
   }
-  const paused = Number(props.remainMs);
-  remainingTime.value = props.remainMs != null && Number.isFinite(paused)
-    ? Math.max(0, paused)
-    : totalTime.value;
   clearTicking();
+  const paused = Number(props.remainMs);
+  remainingTime.value = props.remainMs != null && Number.isFinite(paused) ? Math.max(0, paused) : totalTime.value;
 };
 
-/** 配置里 endAt/remainMs 被外部改写(其它窗口开始/暂停):跟着同步,不回写避免回环 */
-watch(
-  () => [props.endAt, props.remainMs],
-  () => {
-    const end = Number(props.endAt);
-    if (props.endAt != null && Number.isFinite(end) && end > Date.now()) {
-      if (!isRunning.value || tickingEndAt !== end) {
-        runUntil(end);
-      }
-      return;
-    }
-    if (isRunning.value) {
-      const paused = Number(props.remainMs);
-      clearTicking();
-      remainingTime.value = Number.isFinite(paused) ? Math.max(0, paused) : remainingTime.value;
-    }
-  }
-);
+watch([() => props.endAt, () => props.remainMs, totalTime], restoreFromConfig);
 
 // 暴露方法
 defineExpose({
@@ -389,22 +350,6 @@ defineExpose({
   reset: resetTimer,
   isRunning: () => isRunning.value
 });
-
-// 监听时间变化,重置倒计时
-watch(
-  () => [props.hours, props.minutes, props.seconds, props.milliseconds],
-  () => {
-    const wasRunning = isRunning.value;
-    clearTicking();
-    remainingTime.value = totalTime.value;
-    // 计划时长改了:计时状态一并复位(旧 endAt/暂停剩余都不能再留着),
-    // 原本在跑的就按新时长重新开始
-    emitTimerState(null, null);
-    if (wasRunning) {
-      startTimer();
-    }
-  }
-);
 
 // 时间串长度变化(显示毫秒/小时位)时重算字号,避免每 10ms 的 tick 触发重排
 watch(

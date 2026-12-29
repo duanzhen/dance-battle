@@ -219,6 +219,12 @@ public class TournamentSseMessageUtils {
         MANAGER.notifySceneUpdate(tournamentId, sceneId);
     }
 
+    public static void publishToScreens(String tournamentId, String message) {
+        if (isEnable()) {
+            MANAGER.publishToScreens(tournamentId, message);
+        }
+    }
+
     /**
      * 向指定赛事的所有屏幕广播「屏幕列表已变更」,让其它控制端重新拉取共用的屏幕列表。
      *

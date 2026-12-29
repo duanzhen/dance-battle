@@ -160,8 +160,6 @@
                   @update:milliseconds="handleUpdateProp('milliseconds', $event)"
                   @update:showTitle="handleUpdateProp('showTitle', $event)"
                   @update:showMilliseconds="handleUpdateProp('showMilliseconds', $event)"
-                  @update:endAt="handleUpdateProp('endAt', $event)"
-                  @update:remainMs="handleUpdateProp('remainMs', $event)"
                   @update:stageId="handleUpdateProp('stageId', $event)"
                   @update:carouselEnabled="handleUpdateProp('carouselEnabled', $event)"
                   @update:carouselImages="handleUpdateProp('carouselImages', $event)"
@@ -471,6 +469,7 @@
 </template>
 
 <script setup lang="ts">
+import { timerDuration } from '@/utils/widgetPlayback';
 import { ref, computed, watch } from 'vue';
 import { useDirectorStore } from '@/store/modules/directorStore';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -630,13 +629,18 @@ const handleUpdateProps = async (patch) => {
   const targetId = String(widget.value.id);
   propCommitChain = propCommitChain.then(async () => {
     if (!widget.value || String(widget.value.id) !== targetId) return;
-    let dataConfig = {};
+    let dataConfig: Record<string, unknown> = {};
     try {
       dataConfig = widget.value.dataConfig ? JSON.parse(widget.value.dataConfig) : {};
     } catch (e) {
       dataConfig = {};
     }
     Object.assign(dataConfig, patch);
+    if (widget.value.type === 'TIMER' && ['hours', 'minutes', 'seconds', 'milliseconds'].some(key => key in patch)) {
+      const now = Date.now();
+      dataConfig.endAt = Number(dataConfig.endAt) > now ? now + timerDuration(dataConfig) : null;
+      dataConfig.remainMs = null;
+    }
     try {
       await store.updateWidget(targetId, { dataConfig });
       emit('widgetUpdated');

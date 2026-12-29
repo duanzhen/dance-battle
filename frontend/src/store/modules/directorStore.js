@@ -1,4 +1,5 @@
 // stores/directorStore.js
+import { applyPlayback, savingPlayback } from '@/utils/widgetPlayback';
 import { defineStore } from 'pinia';
 import { ref, computed, shallowRef } from 'vue';
 import { listVisScene, addVisScene, updateVisScene, delVisScene } from '@/api/game/visScene';
@@ -804,6 +805,12 @@ export const useDirectorStore = defineStore('director', () => {
 
     // 根据消息类型处理
     switch (message.type) {
+      case 'widgetPlayback': {
+        if (savingPlayback(message.widgetId)) break;
+        const scene = scenes.value.find(s => String(s.id) === String(message.sceneId));
+        applyPlayback(scene?.widgets, message);
+        break;
+      }
       case 'sceneSwitch': {
         // sceneId 为空 = 清除投射
         const sceneId = isInvalidSceneId(message.sceneId) ? null : String(message.sceneId);

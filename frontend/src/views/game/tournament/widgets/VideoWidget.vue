@@ -536,7 +536,7 @@ onMounted(() => {
   clampVideoIndex();
   applyRemoteState();
   // 兜底:播放态下周期性对齐进度(阈值 1.5s,避免频繁跳帧),
-  // 防止某一次 sceneUpdate 丢失后大屏长期停在错误进度
+  // 校准本地播放进度与已收到的播放时间戳之间的偏差
   syncTimer = window.setInterval(() => {
     if (hasRemoteState.value && props.videoPlaying) {
       const v = videoRef.value;

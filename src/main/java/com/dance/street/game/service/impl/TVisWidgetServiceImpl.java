@@ -112,8 +112,7 @@ public class TVisWidgetServiceImpl implements ITVisWidgetService {
         }
         baseMapper.updateById(upd);
 
-        // 管理端改的计时状态要同步到正在投射该场景的大屏(sceneUpdate → 大屏重载场景配置续跑)
-        notifySceneUpdate(widget.getSceneId());
+        notifyPlayback(widget, config, TIMER_STATE_KEYS, mapper);
     }
 
     /** 视频播放状态允许回写的键(videoPlaying/videoStartedAt/videoPositionMs/videoCarouselIndex) */
@@ -125,7 +124,7 @@ public class TVisWidgetServiceImpl implements ITVisWidgetService {
      * videoPositionMs / videoCarouselIndex)。
      *
      * <p>与管理端倒计时同一套思路:大屏只读,播放/暂停/结束都在管理端画布操作,落库后广播
-     * sceneUpdate 让所有正在投射该场景的大屏重载配置,从而播放进度保持同步。</p>
+     * widgetPlayback 让大屏只更新对应组件,从而播放进度保持同步。</p>
      */
     @Override
     public void updateVideoState(Long widgetId, Map<String, Object> patch) {
@@ -166,8 +165,27 @@ public class TVisWidgetServiceImpl implements ITVisWidgetService {
         }
         baseMapper.updateById(upd);
 
-        // 管理端改的播放状态要同步到正在投射该场景的大屏(sceneUpdate → 大屏重载配置并跟随播放)
-        notifySceneUpdate(widget.getSceneId());
+        notifyPlayback(widget, config, VIDEO_STATE_KEYS, mapper);
+    }
+
+    private void notifyPlayback(TVisWidget widget, Map<String, Object> config, List<String> keys, ObjectMapper mapper) {
+        if (widget.getSceneId() == null) {
+            return;
+        }
+        TVisScene scene = sceneMapper.selectById(widget.getSceneId());
+        if (scene == null || scene.getTournamentId() == null) {
+            return;
+        }
+        // 发送完整播放状态，保留重置用的 null，不包含素材和布局。
+        Map<String, Object> state = new LinkedHashMap<>();
+        keys.forEach(key -> state.put(key, config.get(key)));
+        String message = mapper.writeValueAsString(Map.of(
+            "type", "widgetPlayback",
+            "sceneId", widget.getSceneId().toString(),
+            "widgetId", widget.getId().toString(),
+            "widgetType", widget.getType(),
+            "state", state));
+        TournamentSseMessageUtils.publishToScreens(scene.getTournamentId().toString(), message);
     }
 
     /**

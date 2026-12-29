@@ -42,7 +42,7 @@ public interface ITVisWidgetService {
      *
      * <p>白名单只有 {@code videoPlaying}/{@code videoStartedAt}/{@code videoPositionMs}/
      * {@code videoCarouselIndex} 四个键。
-     * 播放/暂停/结束都在管理端画布操作,落库后广播 sceneUpdate,让大屏投射端跟随同一份状态。</p>
+     * 播放/暂停/结束都在管理端画布操作,落库后广播 widgetPlayback,让大屏投射端跟随同一份状态。</p>
      *
      * @param widgetId 组件ID(必须是 VIDEO 组件)
      * @param patch    待合并的 JSON 键值;缺省键保持原值

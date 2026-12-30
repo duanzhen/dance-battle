@@ -4,24 +4,24 @@
     <div v-if="mode !== 'edit'" class="w-full h-full overflow-hidden flex">
       <div v-if="loading" class="w-full flex items-center justify-center text-neutral-500 text-xs">加载中...</div>
       <!-- 列表模式(优先于决赛/半决赛特殊布局):按场次顺序一列展示,两名选手在同一张长条卡片里 -->
-      <div v-else-if="listMode" class="w-full h-full overflow-y-auto custom-scrollbar-y px-2 py-2 flex flex-col justify-between gap-1.5">
+      <div v-else-if="listMode && !stageModeError" class="w-full h-full overflow-y-auto custom-scrollbar-y px-2 py-2 flex flex-col justify-between gap-1.5">
         <div v-if="listRows.length === 0" class="w-full flex items-center justify-center text-neutral-600 text-xs text-center px-2">
           {{ emptyHint }}
         </div>
-        <div v-for="row in listRows" :key="row.match.id" class="bracket-list-row">
+        <div v-for="(row, index) in listRows" :key="row.matchId ?? index" class="bracket-list-row">
           <div class="bracket-list-card">
-            <span class="bracket-list-side" :class="{ 'winner-gold': showWinner && isWinner(row.left) }">
-              <span v-if="showAvatar && avatarOf(row.left?.competitorId)?.length" class="team-avatars">
-                <img v-for="(url, i) in avatarOf(row.left?.competitorId)" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+            <span class="bracket-list-side" :class="{ 'winner-gold': showWinner && row.leftWin }">
+              <span v-if="showAvatar && row.leftAvatar?.length" class="team-avatars">
+                <img v-for="(url, i) in row.leftAvatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
               </span>
-              <span class="name" :style="fz(1)" :title="listName(row.left)">{{ nameOrBlank(listName(row.left)) }}</span>
+              <span class="name" :style="fz(1)" :title="row.leftName">{{ nameOrBlank(row.leftName) }}</span>
             </span>
             <span class="bracket-list-vs" :style="fz(0.8)">VS</span>
-            <span class="bracket-list-side" :class="{ 'winner-gold': showWinner && isWinner(row.right) }">
-              <span v-if="showAvatar && avatarOf(row.right?.competitorId)?.length" class="team-avatars">
-                <img v-for="(url, i) in avatarOf(row.right?.competitorId)" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
+            <span class="bracket-list-side" :class="{ 'winner-gold': showWinner && row.rightWin }">
+              <span v-if="showAvatar && row.rightAvatar?.length" class="team-avatars">
+                <img v-for="(url, i) in row.rightAvatar" :key="url + i" :src="url" class="bracket-avatar" :style="avatarStyle" alt="" @error="onAvatarError" />
               </span>
-              <span class="name" :style="fz(1)" :title="listName(row.right)">{{ nameOrBlank(listName(row.right)) }}</span>
+              <span class="name" :style="fz(1)" :title="row.rightName">{{ nameOrBlank(row.rightName) }}</span>
             </span>
           </div>
         </div>
@@ -632,20 +632,6 @@ const participantsBySlot = (matchId: any): { left: any; right: any } => {
 };
 
 /**
- * 列表模式行数据:按场次顺序一列展示(后端返回即 id 升序,与 MC 导播台场次列表同一顺序),
- * 每场两名选手放进同一张长条卡片里。
- */
-const listRows = computed(() =>
-  matches.value.map((m: any) => {
-    const { left, right } = participantsBySlot(m.id);
-    return { match: m, left, right };
-  })
-);
-
-/** 列表模式:选手名(BYE/空位返回空) */
-const listName = (p: any) => (p?.competitorId != null ? nameOf(p.competitorId) : '');
-
-/**
  * 擂台赛段展示:按「座位」列出进入擂台赛的人,按出场顺序两两成对(1-2 / 3-4 …)排成 4 对(左 2 右 2),仅供展示。
  *
  * <p>· 名单已写入(上一赛段结算并确认晋级):按 seedRank 坐回座位,空位不写文案(留空)。
@@ -978,6 +964,14 @@ const thirdPlaceText = computed(() => {
   const right = third.right?.name || '';
   if (left && right) return left + ' VS ' + right;
   return left || right || '待定';
+});
+
+// 列表沿用树形的配对顺序和预排名单，无数据时保留提示，不展示空白骨架。
+const listRows = computed(() => {
+  if (!props.stageId || !(matches.value.length || competitors.value.length || prePairs.value.length || preSeeds.value.length)) {
+    return [];
+  }
+  return bracketSlots.value;
 });
 
 const leftSlots = computed(() => bracketSlots.value.filter((s) => s.zone === 'LEFT').sort((a, b) => a.order - b.order));

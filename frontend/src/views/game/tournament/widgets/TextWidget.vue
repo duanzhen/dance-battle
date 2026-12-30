@@ -1,7 +1,7 @@
 <template>
   <div class="w-full h-full">
     <!-- 查看模式: 显示文本 -->
-    <div v-if="mode !== 'edit'" class="w-full h-full overflow-hidden select-none bg-neutral-700/30">
+    <div v-if="mode !== 'edit'" class="w-full h-full overflow-hidden select-none" :class="{ 'bg-neutral-700/30': bgColor == null }">
       <div :style="textStyle" class="w-full h-full flex items-center justify-center">
         <span class="block w-full whitespace-pre-wrap">{{ text }}</span>
       </div>
@@ -25,6 +25,14 @@
         <TextInput label="字体大小" :model-value="fontSize" @update:model-value="$emit('update:fontSize', $event)" placeholder="16px" />
 
         <ColorInput label="文字颜色" :model-value="color" @update:model-value="$emit('update:color', $event)" />
+        <ColorInput
+          :label="bgColor == null ? '背景颜色（默认灰色，透明度 70%）' : '背景颜色'"
+          :model-value="bgColor ?? '#404040'"
+          @update:model-value="$emit('update:bgColor', $event)"
+        />
+        <button v-if="bgColor !== ''" type="button" class="text-xs text-neutral-400 hover:text-white" @click="$emit('update:bgColor', '')">
+          设为透明
+        </button>
 
         <SelectInput
           label="字体粗细"
@@ -68,6 +76,7 @@ const props = defineProps<{
   text: string;
   fontSize?: string;
   color?: string;
+  bgColor?: string;
   fontWeight?: string | number;
   textAlign?: 'left' | 'center' | 'right';
   mode?: 'view' | 'edit';
@@ -76,6 +85,7 @@ const props = defineProps<{
 defineEmits<{
   'update:text': [value: string];
   'update:fontSize': [value: string];
+  'update:bgColor': [value: string];
   'update:color': [value: string];
   'update:fontWeight': [value: string | number];
   'update:textAlign': [value: 'left' | 'center' | 'right'];
@@ -85,6 +95,7 @@ defineEmits<{
 const textStyle = computed(() => ({
   // 字号可能是数字(老数据/新建默认值)或字符串,纯数字必须补单位,否则 CSS 非法被忽略
   fontSize: cssSize(props.fontSize, '16px'),
+  backgroundColor: props.bgColor || 'transparent',
   color: props.color || '#ffffff',
   fontWeight: props.fontWeight || 'normal',
   textAlign: props.textAlign || 'center',

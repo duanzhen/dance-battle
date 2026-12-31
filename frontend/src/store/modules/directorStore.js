@@ -20,7 +20,7 @@ export const useDirectorStore = defineStore('director', () => {
   // 常量：每个赛事最多支持的场景数量
   const MAX_SCENES_PER_TOURNAMENT = 10;
   // 常量：每个场景最多支持的组件数量
-  const MAX_WIDGETS_PER_SCENE = 10;
+  const MAX_WIDGETS_PER_SCENE = 20;
 
   // 屏幕列表:按赛事存在服务端(多控制端共用同一份),由 loadScreens 拉取。
   // 不再使用 history.state —— 那是每个标签页各自的数据,多台控制端无法共享。

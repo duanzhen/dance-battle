@@ -70,6 +70,7 @@ const onChange = (v: string | number | null) => {
 
 const modeMap: Record<string, string> = {
   KNOCKOUT: '淘汰',
+  FREE_MATCH: '自由对抗',
   AUDITION: '选拔',
   ARENA: '擂台',
   RANK: '排名'
@@ -80,7 +81,7 @@ const statusMap: Record<string, string> = {
   SETTLED: '已结束',
   DISCARD: '已取消'
 };
-const modeLabel = (m?: string) => (m && modeMap[m]) || m || '';
+const modeLabel = (m?: string) => m?.split(',').map(mode => modeMap[mode] || mode).join('或') || '';
 const statusLabel = (s?: string) => (s && statusMap[s]) || s || '';
 
 onMounted(load);

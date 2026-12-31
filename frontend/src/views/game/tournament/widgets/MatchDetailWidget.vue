@@ -20,7 +20,7 @@
           <!-- 左方 -->
           <div
             class="player-col relative flex flex-col items-center gap-2 flex-1 min-w-0 h-full justify-center"
-            :class="{ celebrating: celebration.active }"
+            :class="{ celebrating: celebratingCurrent }"
             :style="playerClass('LEFT')"
           >
             <!-- 照片区域固定正方形:背景色铺满,人像 object-contain 居中内嵌;50% 圆角裁成圆形 -->
@@ -59,17 +59,10 @@
             </span>
           </div>
 
-          <!-- 中间:最终结果(不再显示 -:- 比分占位) -->
-          <div v-if="finalVerdict" class="flex flex-col items-center px-4">
-            <div class="px-4 py-1 rounded-full border font-bold text-[clamp(10px,1.3vw,18px)]" :class="finalVerdictClass">
-              {{ finalVerdict }}
-            </div>
-          </div>
-
           <!-- 右方 -->
           <div
             class="player-col relative flex flex-col items-center gap-2 flex-1 min-w-0 h-full justify-center"
-            :class="{ celebrating: celebration.active }"
+            :class="{ celebrating: celebratingCurrent }"
             :style="playerClass('RIGHT')"
           >
             <!-- 照片区域固定正方形:背景色铺满,人像 object-contain 居中内嵌;50% 圆角裁成圆形 -->
@@ -232,13 +225,13 @@
       <section>
         <span class="section-title">当前场次属性</span>
         <!-- <div class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 mb-3">
-          <p class="text-[10px] text-amber-400">仅淘汰赛赛段显示，自动关联当前进行(GAMING)的场次，无需手动绑定；SSE 实时刷新。</p>
+          <p class="text-[10px] text-amber-400">支持淘汰赛和自由对抗。未绑定时自动跟随当前进行中的赛段。</p>
         </div> -->
         <div class="mb-3">
           <StageSelector
             label="绑定赛段(不选=跟随当前进行中)"
             :model-value="(stageId as any) ?? null"
-            only-mode="KNOCKOUT"
+            only-mode="KNOCKOUT,FREE_MATCH"
             clearable
             @update:model-value="$emit('update:stageId', $event)"
           />
@@ -346,10 +339,10 @@
           </div>
         </div>
         <p class="text-[10px] text-neutral-600 mt-2">
-          显示当前淘汰赛赛段的进行中场次：赛段名、场次、轮次、双方姓名/头像，领先方高亮。姓名背景跟随红蓝方配色，可调大小与透明度。
+          显示淘汰赛或自由对抗的进行中场次：赛段名、场次、轮次、双方姓名/头像，领先方高亮。姓名背景跟随红蓝方配色，可调大小与透明度。
           「显示选手名」默认开启；关闭后双方姓名文字与姓名底同时不渲染，不留空底条。
           选手照片背景颜色默认透明（抠图人像可直接叠在背景上）；底部裁判判罚明细默认关闭，
-          需要时在「显示选项」里开启；非淘汰赛赛段或暂无进行中场次时控件保持透明。
+          需要时在「显示选项」里开启；其他赛制或暂无进行中场次时控件保持透明。
         </p>
       </section>
     </div>
@@ -434,15 +427,21 @@ let celebrationSwitchReady = false;
 /** 已播过获胜动画的场次ID:防止动画结束后重新检测到同一场次导致死循环 */
 let celebratedMatchId: string | null = null;
 
-/** 获胜动画:胜者放大并向中间靠,败者缩小向边缘退 */
+const celebratingCurrent = computed(() => celebration.active && String(match.value?.id) === celebratedMatchId);
+
+/** 位移以选手列为基准，跟随控件位置、缩放和双方间距，不依赖浏览器窗口。 */
 const playerClass = (side: 'LEFT' | 'RIGHT') => {
-  if (!celebration.active || !celebration.winner) return {};
+  if (!celebratingCurrent.value || !celebration.winner) return {};
+  const dir = side === 'LEFT' ? 1 : -1;
   if (celebration.winner === side) {
-    const dir = side === 'LEFT' ? 1 : -1;
-    return { transform: `translateX(${dir * 16}vw) scale(1.18)`, zIndex: 2 };
+    // 每列占可用宽度的 (100 - gap) / 2，额外走过一半间距。
+    const gap = playerGapPct.value;
+    const shift = 32 + (100 * gap) / (100 - gap);
+    const scale = Math.min(1.18, 98 / avatarSizePct.value);
+    return { transform: `translateX(${dir * shift}%) scale(${scale})`, zIndex: 2 };
   }
-  const dir = side === 'LEFT' ? -1 : 1;
-  return { transform: `translateX(${dir * 12}vw) scale(0.75)`, opacity: 0.65 };
+  // 缩至 75% 后每边空出 12.5%，退让距离不超过该余量。
+  return { transform: `translateX(${-dir * 12}%) scale(0.75)`, opacity: 0.65 };
 };
 
 /** 播放获胜动画:2 秒动画 → 停 1 秒 → 淡出(1 秒)→ 切换到新场次 */
@@ -567,8 +566,10 @@ const sideLabel = (side: 'LEFT' | 'RIGHT') => {
   return red ? '红' : '蓝';
 };
 
+let loadSequence = 0;
 const loadData = async () => {
   if (celebration.active && !celebrationSwitchReady) return;
+  const sequence = ++loadSequence;
   if (!tournamentId.value) {
     match.value = null;
     matchDetail.value = null;
@@ -579,24 +580,16 @@ const loadData = async () => {
     // 用赛程流转接口定位当前进行中赛段及其场次(大屏投射窗口没有路由 id,依赖组件注入)。
     // 绑定了 stageId 时只跟随该赛段;未绑定则跟随链上第一个进行中赛段。
     const flow: any = await getStageFlow(tournamentId.value, props.stageId);
+    if (sequence !== loadSequence) return;
     const data = flow.data;
     const currentStage = (data?.stages || []).find((s: any) => s.id === data?.currentStageId);
-    lastStageId = currentStage?.id != null ? String(currentStage.id) : null;
-    stageName.value = currentStage?.name || '';
-    // 场次控件仅服务淘汰赛:非淘汰赛赛段(海选/擂台/排名/自由对抗等)保持透明
-    if (currentStage?.stageMode !== StageMode.KNOCKOUT) {
-      match.value = null;
-      matchDetail.value = null;
-      participants.value = [];
-      lastMatchId = null;
-      return;
-    }
     const current = data?.currentMatch;
     // 获胜动画:之前展示的场次已不在进行中(被结算/切走),且结算明细带胜者时,
     // 先保留该场数据播放动画,动画结束后再切换,避免结果一出就消失
     if (current?.id !== match.value?.id && match.value && celebratedMatchId !== String(match.value.id)) {
       try {
         const md: any = await getMatch(match.value.id);
+        if (sequence !== loadSequence) return;
         const detail = mirrorMatchDetail(md.data || null);
         const winnerSide = detail?.leftWin === true ? 'LEFT' : detail?.rightWin === true ? 'RIGHT' : null;
         if (winnerSide) {
@@ -608,6 +601,16 @@ const loadData = async () => {
         // 结算明细拉取失败时走正常切换,不阻塞刷新
       }
     }
+    if (sequence !== loadSequence) return;
+    lastStageId = currentStage?.id != null ? String(currentStage.id) : null;
+    stageName.value = currentStage?.name || '';
+    if (currentStage?.stageMode !== StageMode.KNOCKOUT && currentStage?.stageMode !== StageMode.FREE_MATCH) {
+      match.value = null;
+      matchDetail.value = null;
+      participants.value = [];
+      lastMatchId = null;
+      return;
+    }
     if (!current) {
       match.value = null;
       matchDetail.value = null;
@@ -615,6 +618,16 @@ const loadData = async () => {
       lastMatchId = null;
       return;
     }
+    // 场次详情:裁判判罚(refereeVotes)与各轮判罚明细(roundVotes)
+    let detail = null;
+    try {
+      const md: any = await getMatch(current.id);
+      detail = mirrorMatchDetail(md.data || null);
+    } catch (e) {
+      console.warn('MatchDetailWidget 加载场次详情失败', e);
+    }
+    if (sequence !== loadSequence) return;
+    // 同一帧切换场次、阵容与明细，防止新场次短暂沿用上一场胜负。
     match.value = current;
     lastMatchId = current?.id != null ? String(current.id) : null;
     participants.value = mirrorParticipants(
@@ -623,20 +636,11 @@ const loadData = async () => {
         .sort((a: any, b: any) => (a.displaySlotIndex ?? 0) - (b.displaySlotIndex ?? 0))
     );
 
-    // 场次详情:裁判判罚(refereeVotes)与各轮判罚明细(roundVotes)
-    try {
-      const md: any = await getMatch(current.id);
-      matchDetail.value = mirrorMatchDetail(md.data || null);
-      const rounds: any[] = matchDetail.value?.roundVotes || [];
-      const currentRound = rounds.find((r: any) => r.status === 'GAMING')
-        || [...rounds].reverse().find((r: any) => r.status === 'SETTLED');
-      roundSeq.value = currentRound?.roundSequence || 1;
-    } catch (e) {
-      console.warn('MatchDetailWidget 加载场次详情失败', e);
-      matchDetail.value = null;
-      roundSeq.value = 1;
-    }
-
+    matchDetail.value = detail;
+    const rounds: any[] = detail?.roundVotes || [];
+    const currentRound = rounds.find((r: any) => r.status === 'GAMING')
+      || [...rounds].reverse().find((r: any) => r.status === 'SETTLED');
+    roundSeq.value = currentRound?.roundSequence || 1;
   } catch (e) {
     console.error('MatchDetailWidget 加载失败', e);
   }
@@ -648,6 +652,7 @@ onMounted(() => {
   subscribeTournamentEvents(tournamentId.value, handleTournamentEvent);
 });
 onUnmounted(() => {
+  loadSequence++;
   if (celebrationTimer) clearTimeout(celebrationTimer);
   celebrationTimer = null;
   unsubscribeTournamentEvents(tournamentId.value, handleTournamentEvent);
@@ -869,21 +874,6 @@ const roundWins = computed(() => {
   }
   return { left, right, draw };
 });
-
-/** 最终结果(已结算/已判定):显示胜者 */
-const finalVerdict = computed(() => {
-  const d = matchDetail.value;
-  if (!d) return '';
-
-  if (d.leftWin === true && leftName.value) return `${leftName.value} 胜`;
-  if (d.rightWin === true && rightName.value) return `${rightName.value} 胜`;
-  return '';
-});
-const finalVerdictClass = computed(() =>
-  matchDetail.value?.status === 'SETTLED'
-    ? 'bg-green-500/15 text-green-400 border-green-500/40'
-    : 'bg-amber-500/15 text-amber-400 border-amber-500/40'
-);
 
 const outcomeText = (o: string) =>
   ({

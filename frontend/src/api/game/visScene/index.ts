@@ -61,3 +61,11 @@ export const delVisScene = (id: string | number | Array<string | number>) => {
     method: 'delete'
   });
 };
+
+export const reorderVisScenes = (tournamentId: string | number, sceneIds: (string | number)[]) =>
+  request({
+    url: '/game/visScene/reorder/' + tournamentId,
+    method: 'put',
+    headers: { repeatSubmit: false },
+    data: sceneIds
+  });

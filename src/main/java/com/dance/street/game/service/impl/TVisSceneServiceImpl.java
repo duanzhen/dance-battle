@@ -74,10 +74,27 @@ public class TVisSceneServiceImpl implements ITVisSceneService {
         return baseMapper.selectVoList(lqw);
     }
 
+    @Override
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public void reorder(Long tournamentId, List<Long> sceneIds) {
+        List<TVisScene> scenes = baseMapper.selectList(Wrappers.<TVisScene>lambdaQuery()
+            .eq(TVisScene::getTournamentId, tournamentId).orderByAsc(TVisScene::getId));
+        if (sceneIds == null || sceneIds.isEmpty() || scenes.size() != sceneIds.size()
+            || scenes.stream().anyMatch(scene -> !sceneIds.contains(scene.getId()))) {
+            throw new ServiceException("场景列表已变化，请刷新后重新排序");
+        }
+        // 只改导播台顺序，不触发大屏场景刷新。
+        for (TVisScene scene : scenes) {
+            baseMapper.update(null, Wrappers.<TVisScene>lambdaUpdate()
+                .eq(TVisScene::getTournamentId, tournamentId).eq(TVisScene::getId, scene.getId())
+                .set(TVisScene::getSortOrder, (long) sceneIds.indexOf(scene.getId())));
+        }
+    }
+
     private LambdaQueryWrapper<TVisScene> buildQueryWrapper(TVisSceneBo bo) {
         Map<String, Object> params = bo.getParams();
         LambdaQueryWrapper<TVisScene> lqw = Wrappers.lambdaQuery();
-        lqw.orderByAsc(TVisScene::getId);
+        lqw.orderByAsc(TVisScene::getSortOrder).orderByAsc(TVisScene::getId);
         lqw.eq(bo.getTournamentId() != null, TVisScene::getTournamentId, bo.getTournamentId());
         lqw.like(StringUtils.isNotBlank(bo.getName()), TVisScene::getName, bo.getName());
         lqw.eq(bo.getDesignWidth() != null, TVisScene::getDesignWidth, bo.getDesignWidth());

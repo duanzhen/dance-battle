@@ -37,6 +37,13 @@ public class TVisSceneController extends BaseController {
 
     private final ITVisSceneService tVisSceneService;
 
+    @SaCheckPermission("game:visScene:edit")
+    @PutMapping("/reorder/{tournamentId}")
+    public R<Void> reorder(@PathVariable("tournamentId") Long tournamentId, @RequestBody List<Long> sceneIds) {
+        tVisSceneService.reorder(tournamentId, sceneIds);
+        return R.ok();
+    }
+
     /**
      * 查询可视化场景配置列表
      */

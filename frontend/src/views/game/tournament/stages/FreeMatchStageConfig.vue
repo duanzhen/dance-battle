@@ -92,7 +92,12 @@ const parseConfig = () => {
 
 const loadCounts = async () => {
   const sid = props.stage?.id;
-  if (sid == null) return;
+  // 新建表单使用临时 ID，保存后才有可查询的赛段。
+  if (sid == null || !/^\d+$/.test(String(sid))) {
+    competitorCount.value = 0;
+    matchCount.value = 0;
+    return;
+  }
   try {
     const cr: any = await listCompetitor({ stageId: sid, pageNum: 1, pageSize: 999 } as any);
     competitorCount.value = (cr?.data?.data || cr?.data || []).length;

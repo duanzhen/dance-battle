@@ -2,31 +2,30 @@
   <div class="w-full h-full">
     <!-- 查看模式:按 Redis 推送目标展示「指标行 × 裁判列」评分矩阵,不预先绑定实体 -->
     <div v-if="mode !== 'edit'" ref="viewRef" class="w-full h-full">
-      <div v-if="!target" class="w-full h-full flex items-center justify-center">
-        <span class="text-white/25 font-medium tracking-wider" :style="fz(14)">暂无推送</span>
-      </div>
-      <div v-else class="w-full h-full relative flex flex-col overflow-hidden pt-[1%] pb-[1.5%]">
+      <div v-if="target" class="w-full h-full relative flex flex-col overflow-hidden pt-[1%] pb-[1.5%]">
         <!-- 选手展示区:头像位置/大小可调;评分矩阵固定在底部,不再撑满整个控件 -->
         <div class="relative flex-1 min-h-0 w-full">
           <div class="absolute flex w-full flex-col items-center" :style="playerAnchorStyle">
-            <div v-if="showAvatar" class="flex items-center justify-center overflow-hidden flex-none" :style="avatarBoxStyle">
-              <img v-for="(url, i) in avatars" :key="url + i" :src="url" class="min-w-0 flex-1 h-full object-cover" @error="onImgError" />
+            <div v-if="showAvatar" class="grid grid-flow-col auto-cols-fr items-center justify-items-center overflow-hidden flex-none" :style="avatarBoxStyle">
+              <img v-for="(url, i) in avatars" :key="url + i" :src="url" class="block w-full min-w-0 h-auto" @error="onImgError" />
               <span v-if="!avatars.length" class="text-white/35 font-black select-none" :style="fz(42)">
                 {{ (competitorName || '?').slice(0, 1) }}
               </span>
             </div>
-            <div class="flex items-baseline justify-center gap-3 min-w-0 max-w-full mt-[1%]">
-              <span v-if="competitorNumber" class="font-mono text-amber-400/90 flex-none" :style="fz(16)"> #{{ competitorNumber }} </span>
-              <span v-if="showPlayerName" class="font-bold text-white drop-shadow break-words text-center min-w-0" :style="fz(28)" :title="competitorName">
-                {{ competitorName || '待定' }}
-              </span>
-            </div>
-            <div class="flex items-baseline justify-center gap-2 mt-1">
-              <span class="text-white/50" :style="fz(13)">总分</span>
-              <span class="font-black font-mono tabular-nums text-amber-300 drop-shadow" :style="fz(26)">
-                {{ fmtScore(totalScore) }}
-              </span>
-            </div>
+            <template v-if="showPlayerName">
+              <div class="flex items-baseline justify-center gap-3 min-w-0 max-w-full mt-[1%]">
+                <span v-if="competitorNumber" class="font-mono text-amber-400/90 flex-none" :style="fz(16)"> #{{ competitorNumber }} </span>
+                <span class="font-bold text-white drop-shadow break-words text-center min-w-0" :style="fz(28)" :title="competitorName">
+                  {{ competitorName || '待定' }}
+                </span>
+              </div>
+              <div class="flex items-baseline justify-center gap-2 mt-1">
+                <span class="text-white/50" :style="fz(13)">总分</span>
+                <span class="font-black font-mono tabular-nums text-amber-300 drop-shadow" :style="fz(26)">
+                  {{ fmtScore(totalScore) }}
+                </span>
+              </div>
+            </template>
           </div>
         </div>
 
@@ -103,7 +102,7 @@
           @update:item="handleOptionUpdate"
         />
         <div class="mt-3">
-          <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">头像大小</label>
+          <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">头像宽度</label>
           <div class="flex min-w-0 items-center gap-2.5">
             <input
               type="range"
@@ -165,7 +164,7 @@ const props = defineProps<{
   tournamentId?: string | number | null;
   /** 场景里本组件自己的 ID,用来读取 Redis 推送目标;不绑定任何场次/选手 */
   widgetId?: string | number | null;
-  /** 是否显示选手姓名,默认显示 */
+  /** 是否显示选手姓名、号码和总分,默认显示 */
   showPlayerName?: boolean;
   /** 是否展示头像,默认展示 */
   showAvatar?: boolean;
@@ -252,7 +251,6 @@ const fz = (base: number) => ({
 
 const avatarBoxStyle = computed(() => ({
   width: `${Math.round((viewWidth.value * avatarSizePercent.value) / 100)}px`,
-  height: `${Math.round((viewWidth.value * avatarSizePercent.value) / 100)}px`,
   borderRadius: roundAvatarEnabled.value ? '50%' : '0'
 }));
 const playerAnchorStyle = computed(() => ({

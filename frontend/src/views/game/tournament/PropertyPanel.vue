@@ -215,7 +215,11 @@
             <div class="space-y-1">
               <label class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">名称</label>
               <input
-                v-model="scene.name"
+                :key="scene.id"
+                :value="scene.name"
+                @change="commitSceneName"
+                @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+                @keydown.esc.prevent="($event.target as HTMLInputElement).value = scene.name"
                 class="w-full bg-neutral-950 border border-neutral-800 rounded px-2 py-2 text-xs text-white focus:border-amber-500 focus:outline-none transition-colors"
               />
             </div>
@@ -674,25 +678,53 @@ const deleteSelected = async () => {
   await store.deleteWidget(store.selectedWidgetId);
 };
 
-// 场景分辨率:本地立即生效(画布实时预览),再防抖落库。
-// 之前只改 store.currentScene 上的 width/height 而不调 updateScene,
-// 导致刷新/重启后从后端读回旧值(一直显示 1920×1080)。
-let sceneSizeTimer = null;
+// 分辨率接口也要求提交名称，串行保存并在执行时读取最新名称。
+let sceneSaveChain = Promise.resolve();
+const saveScenePatch = (id, patch) => {
+  const save = sceneSaveChain.then(async () => {
+    const target = store.scenes.find(s => String(s.id) === String(id));
+    if (target) await store.updateScene(id, { name: target.name, ...patch });
+  });
+  sceneSaveChain = save.catch(() => {});
+  return save;
+};
+
+const commitSceneName = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const target = scene.value;
+  if (!target) return;
+  const name = input.value.trim();
+  input.value = name || target.name;
+  if (!name) {
+    ElMessage.warning('场景名称不能为空');
+    return;
+  }
+  if (name === target.name) return;
+  try {
+    await saveScenePatch(target.id, { name });
+  } catch (error) {
+    if (scene.value?.id === target.id && input.value === name) input.value = scene.value.name;
+    notifyError(error, '场景改名失败');
+  }
+};
+
+// 分辨率本地立即预览，防抖后保存到原场景。
+const sceneSizeTimers = new Map<string, number>();
 const persistSceneSize = () => {
-  const targetId = scene.value?.id;
-  if (targetId == null) return;
-  if (sceneSizeTimer) clearTimeout(sceneSizeTimer);
-  sceneSizeTimer = setTimeout(async () => {
-    sceneSizeTimer = null;
-    // 期间切换了场景/离开:放弃这次落库
-    if (!scene.value || String(scene.value.id) !== String(targetId)) return;
+  const target = scene.value;
+  if (!target) return;
+  const { id, width, height, bgColor, format, backgroundConfig } = target;
+  const key = String(id);
+  clearTimeout(sceneSizeTimers.get(key));
+  sceneSizeTimers.set(key, window.setTimeout(async () => {
+    sceneSizeTimers.delete(key);
     try {
-      await store.updateScene(targetId, { ...scene.value });
+      await saveScenePatch(id, { width, height, bgColor, format, backgroundConfig });
       emit('widgetUpdated');
-    } catch (e) {
-      notifyError(e, '分辨率保存失败');
+    } catch (error) {
+      notifyError(error, '分辨率保存失败');
     }
-  }, 300);
+  }, 300));
 };
 
 // 手动输入宽/高

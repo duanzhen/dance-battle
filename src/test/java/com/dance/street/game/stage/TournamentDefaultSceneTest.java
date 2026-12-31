@@ -2,6 +2,8 @@ package com.dance.street.game.stage;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.dance.street.game.domain.TVisScene;
+import com.dance.street.game.domain.bo.TVisSceneBo;
+import com.dance.street.game.service.ITVisSceneService;
 import com.dance.street.game.domain.TVisWidget;
 import com.dance.street.game.domain.bo.TTournamentBo;
 import com.dance.street.game.domain.bo.TTournamentTemplateBo;
@@ -56,6 +58,36 @@ class TournamentDefaultSceneTest {
 
     @Autowired private ITTournamentService tournamentService;
     @Autowired private TVisSceneMapper visSceneMapper;
+    @Autowired private ITVisSceneService sceneService;
+
+    @Test
+    void sceneOrderSurvivesReloadAndRejectsInvalidLists() {
+        TTournamentTemplateBo bo = new TTournamentTemplateBo();
+        bo.setName("场景排序");
+        bo.setTemplateCode("AUDITION_16");
+        Long tid = tournamentService.createByTemplate(bo).getId();
+        TVisSceneBo query = new TVisSceneBo();
+        query.setTournamentId(tid);
+        var scenes = sceneService.queryList(query);
+        Long a = scenes.get(0).getId();
+        Long b = scenes.get(1).getId();
+        sceneService.reorder(tid, List.of(b, a));
+        TVisSceneBo rename = new TVisSceneBo();
+        rename.setTournamentId(tid);
+        rename.setId(b);
+        rename.setName("决赛现场");
+        sceneService.updateByBo(rename);
+        assertThrows(ServiceException.class, () -> sceneService.reorder(tid, List.of(a, a)));
+        assertThrows(ServiceException.class, () -> sceneService.reorder(tid, List.of(a)));
+        assertThrows(ServiceException.class, () -> sceneService.reorder(tid, List.of(a, -1L)));
+        var result = sceneService.queryList(query);
+        assertEquals(b, result.get(0).getId());
+        assertEquals("决赛现场", result.get(0).getName());
+        assertEquals(scenes.get(1).getDesignWidth(), result.get(0).getDesignWidth());
+        assertEquals(a, result.get(1).getId());
+        assertEquals(0L, result.get(0).getSortOrder());
+        assertEquals(1L, result.get(1).getSortOrder());
+    }
     @Autowired private TVisWidgetMapper visWidgetMapper;
 
     @Test

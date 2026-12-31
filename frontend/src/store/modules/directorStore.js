@@ -2,7 +2,7 @@
 import { applyPlayback, savingPlayback } from '@/utils/widgetPlayback';
 import { defineStore } from 'pinia';
 import { ref, computed, shallowRef } from 'vue';
-import { listVisScene, addVisScene, updateVisScene, delVisScene } from '@/api/game/visScene';
+import { reorderVisScenes, listVisScene, addVisScene, updateVisScene, delVisScene } from '@/api/game/visScene';
 import { listVisWidget, addVisWidget, updateVisWidget, delVisWidget } from '@/api/game/visWidget';
 import { moveWidgetLayer, reorderWidgets } from '@/api/game/visWidget';
 import { listVisScreen, addVisScreen, delVisScreen } from '@/api/game/visScreen';
@@ -20,7 +20,7 @@ export const useDirectorStore = defineStore('director', () => {
   // 常量：每个赛事最多支持的场景数量
   const MAX_SCENES_PER_TOURNAMENT = 10;
   // 常量：每个场景最多支持的组件数量
-  const MAX_WIDGETS_PER_SCENE = 20;
+  const MAX_WIDGETS_PER_SCENE = 30;
 
   // 屏幕列表:按赛事存在服务端(多控制端共用同一份),由 loadScreens 拉取。
   // 不再使用 history.state —— 那是每个标签页各自的数据,多台控制端无法共享。
@@ -528,6 +528,7 @@ export const useDirectorStore = defineStore('director', () => {
       console.log(`➕ 正在添加场景: ${sceneData.name}`);
 
       // 调用 API
+      const sortOrder = Math.max(-1, ...scenes.value.map(scene => Number(scene.sortOrder) || 0)) + 1;
       const response = await addVisScene({
         tournamentId: currentTournamentId,
         name: sceneData.name,
@@ -536,7 +537,7 @@ export const useDirectorStore = defineStore('director', () => {
         bgColor: sceneData.bgColor || '#000000',
         format: sceneData.format || 'CUSTOM',
         isTemplate: 0,
-        sortOrder: scenes.value.length
+        sortOrder
       });
 
       if (response.data) {
@@ -551,7 +552,7 @@ export const useDirectorStore = defineStore('director', () => {
           format: sceneData.format || 'CUSTOM',
           isTemplate: 0,
           templateCategory: null,
-          sortOrder: scenes.value.length,
+          sortOrder,
           widgets: [],
           thumbnailData: null
         };
@@ -574,6 +575,24 @@ export const useDirectorStore = defineStore('director', () => {
     } catch (error) {
       console.error('❌ 添加场景失败:', error);
       throw error;
+    }
+  }
+
+  let savingSceneOrder = false;
+  async function reorderScenes(from, to) {
+    if (savingSceneOrder) throw new Error('正在保存场景顺序，请稍后重试');
+    const current = scenes.value;
+    const ordered = [...current];
+    const [moved] = ordered.splice(from, 1);
+    ordered.splice(to, 0, moved);
+    savingSceneOrder = true;
+    try {
+      await reorderVisScenes(currentTournamentId, ordered.map(scene => scene.id));
+      if (scenes.value !== current) return;
+      ordered.forEach((scene, index) => { scene.sortOrder = index; });
+      current.sort((a, b) => a.sortOrder - b.sortOrder);
+    } finally {
+      savingSceneOrder = false;
     }
   }
 
@@ -1528,6 +1547,7 @@ export const useDirectorStore = defineStore('director', () => {
     // 场景方法（API）
     loadScenes,
     addScene,
+    reorderScenes,
     updateScene,
     deleteScene,
     switchScene,

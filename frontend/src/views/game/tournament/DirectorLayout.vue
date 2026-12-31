@@ -484,21 +484,16 @@ const handleSceneReorderDragOver = (_e, index) => {
 };
 
 // 场景拖拽排序 - 放下
-const handleSceneReorderDrop = (e, targetIndex) => {
+const handleSceneReorderDrop = async (e, targetIndex) => {
   e.preventDefault();
   const fromIndex = draggedSceneIndex.value;
-
-  if (fromIndex !== null && fromIndex !== targetIndex) {
-    // 重新排列场景数组
-    const scenes = [...store.scenes];
-    const [removedScene] = scenes.splice(fromIndex, 1);
-    scenes.splice(targetIndex, 0, removedScene);
-
-    // 更新 store 中的场景顺序
-    store.scenes = scenes;
-  }
-
   handleSceneReorderDragEnd();
+  if (fromIndex === null || fromIndex === targetIndex) return;
+  try {
+    await store.reorderScenes(fromIndex, targetIndex);
+  } catch (error) {
+    notifyError(error, '场景排序保存失败');
+  }
 };
 
 // 场景拖拽排序 - 结束拖拽

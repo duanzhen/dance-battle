@@ -16,6 +16,8 @@ import java.util.List;
  */
 public interface ITVisSceneService {
 
+    void reorder(Long tournamentId, List<Long> sceneIds);
+
     /**
      * 查询可视化场景配置
      *

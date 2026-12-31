@@ -292,7 +292,7 @@
                   v-for="p in participants"
                   :key="p.competitorId"
                   :ref="setChipRef(p.competitorId)"
-                  @click="selectParticipant(p)"
+                  @click="switchParticipant(p)"
                   class="flex-none min-w-[80px] px-3 py-2 rounded-xl border-2 transition-all text-left"
                   :class="
                     keypadTarget?.competitorId === p.competitorId
@@ -361,7 +361,7 @@
                     <div class="flex items-center gap-2">
                       <button
                         @click="adjustDim(keypadTarget?.competitorId!, dim.key, -1)"
-                        :disabled="!keypadTarget"
+                        :disabled="keypadSubmitting || !keypadTarget"
                         class="w-10 h-10 rounded-lg bg-neutral-800 border border-neutral-700 text-neutral-400 active:bg-red-900/30 active:scale-90 transition-transform disabled:opacity-30"
                       >
                         <Minus class="w-4 h-4 mx-auto" />
@@ -373,6 +373,7 @@
                         autocomplete="off"
                         pattern="[0-9]*[.]?[0-9]{0,2}"
                         aria-label="维度分数"
+                        :disabled="keypadSubmitting"
                         :value="keypadTarget?.competitorId != null ? getDimScore(keypadTarget.competitorId, dim.key) : 0"
                         @focus="selectScoreValue"
                         @input="keypadTarget?.competitorId != null && onDimInput(keypadTarget.competitorId, dim.key, $event)"
@@ -382,7 +383,7 @@
                       />
                       <button
                         @click="adjustDim(keypadTarget?.competitorId!, dim.key, 1)"
-                        :disabled="!keypadTarget"
+                        :disabled="keypadSubmitting || !keypadTarget"
                         class="w-10 h-10 rounded-lg bg-neutral-800 border border-neutral-700 text-neutral-400 active:bg-green-900/30 active:scale-90 transition-transform disabled:opacity-30"
                       >
                         <Plus class="w-4 h-4 mx-auto" />
@@ -395,12 +396,13 @@
                   <div class="grid grid-cols-2 gap-2 mt-3">
                     <button
                       @click="clearRankTarget"
+                      :disabled="keypadSubmitting"
                       class="py-3 rounded-xl text-xs font-bold bg-neutral-800 text-neutral-400 border border-neutral-700 active:bg-neutral-700 transition-colors"
                     >
                       清空
                     </button>
                     <button
-                      @click="confirmRankTarget"
+                      @click="confirmRankTarget()"
                       :disabled="keypadSubmitting || !keypadTarget"
                       class="py-3 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 text-neutral-900 transition-colors disabled:opacity-40"
                     >
@@ -1174,12 +1176,32 @@ const confirmKeypad = async () => {
 const clearRankTarget = () => {
   const t = keypadTarget.value;
   if (!t || t.competitorId == null) return;
+  for (const dim of Object.keys(edits.value[t.competitorId] || {})) {
+    touched.value.delete(`${t.competitorId}:${dim}`);
+  }
   edits.value[t.competitorId] = {};
   submitted.value = false;
 };
 
-/** 排名赛:提交当前选手全部维度打分并自动跳转下一位 */
-const confirmRankTarget = async () => {
+// 只在裁判手动切换时保存。初始化、后台刷新和提交后的自动选中不触发提交。
+const switchParticipant = async (next: Participant) => {
+  if (stageMode.value === 'RANK') {
+    if (keypadSubmitting.value) return;
+    const id = keypadTarget.value?.competitorId;
+    if (id != null && id !== next.competitorId &&
+        Object.keys(edits.value[id] || {}).some(dim => touched.value.has(`${id}:${dim}`))) {
+      await confirmRankTarget(next);
+      return;
+    }
+  }
+  selectParticipant(next);
+};
+
+/** 排名赛提交成功后，优先选中手动指定的选手。 */
+const confirmRankTarget = async (next?: Participant) => {
+  if (keypadSubmitting.value) return;
+  const match = matchId.value;
+  const round = currentRoundId.value;
   const target = keypadTarget.value;
   if (!target || target.competitorId == null) return;
   const dims = edits.value[target.competitorId] || {};
@@ -1196,11 +1218,21 @@ const confirmRankTarget = async () => {
   }
   keypadSubmitting.value = true;
   try {
-    const resp = await submitRefereeScore(matchId.value, { scores });
+    const resp = await submitRefereeScore(match, { scores });
+    if (matchId.value !== match || currentRoundId.value !== round) return;
     // 本地回显并跳下一位,不再 await 整页刷新;用提交响应校正累计分
-    scores.forEach((s: any) => applyLocalScore(s.competitorId, s.dimension, s.score));
+    scores.forEach((s: any) => {
+      applyLocalScore(s.competitorId, s.dimension, s.score);
+      touched.value.delete(`${s.competitorId}:${s.dimension}`);
+    });
     applyServerParticipants(payloadOf<any>(resp)?.participants);
-    autoSelectNext(target);
+    if (keypadTarget.value?.competitorId !== target.competitorId) return;
+    if (next) {
+      const selected = participants.value.find(p => p.competitorId === next.competitorId);
+      if (selected) selectParticipant(selected);
+    } else {
+      autoSelectNext(target);
+    }
   } catch (e: any) {
     console.error('提交维度打分失败:', e);
     notifyError(e, '提交失败');

@@ -529,7 +529,7 @@ const defaultConfigs: Record<StageMode, any> = {
   [StageMode.KNOCKOUT]: { template: 'ROUND_16', format: 'BO1', teamsCount: 16, advanceCount: 8 },
   [StageMode.AUDITION]: { advanceCondition: 'score', advanceCount: 16 },
   [StageMode.ARENA]: { format: 'BO1', scale: 8, drawBothScore: true, publishMode: 'AUTO' },
-  [StageMode.FREE_MATCH]: { mode: 'FREE_MATCH', format: 'BO1', scoring: { type: 'WIN_LOSS_DRAW', matchMode: 'STANDARD' } },
+  [StageMode.FREE_MATCH]: { mode: 'FREE_MATCH', format: 'BO1', publishMode: 'AUTO', scoring: { type: 'WIN_LOSS_DRAW', matchMode: 'STANDARD' } },
   [StageMode.RANK]: {
     mode: 'RANK',
     scale: 32,
@@ -805,7 +805,7 @@ const handleCreateStage = async (stageMode: StageMode, name: string, status: str
       [StageMode.KNOCKOUT]: { template: 'ROUND_16', format: 'BO1', teamsCount: 16, advanceCount: 8 },
       [StageMode.AUDITION]: { advanceCondition: 'score', advanceCount: 16 },
       [StageMode.ARENA]: { format: 'BO1', scale: 8, drawBothScore: true, publishMode: 'AUTO' },
-      [StageMode.FREE_MATCH]: { mode: 'FREE_MATCH', format: 'BO1', scoring: { type: 'WIN_LOSS_DRAW', matchMode: 'STANDARD' } },
+      [StageMode.FREE_MATCH]: { mode: 'FREE_MATCH', format: 'BO1', publishMode: 'AUTO', scoring: { type: 'WIN_LOSS_DRAW', matchMode: 'STANDARD' } },
       [StageMode.RANK]: {
         mode: 'RANK',
         scale: 32,

@@ -39,17 +39,6 @@
             <div class="text-sm font-medium text-white">{{ pairingLabel }}</div>
           </div>
 
-          <!-- 结果公布模式:赛段开始后仍可修改(自动/手动/导播台判定) -->
-          <div class="bg-black/50 border border-neutral-800 rounded-lg p-4">
-            <label class="text-xs text-neutral-500 mb-2 block">结果公布模式</label>
-            <el-select v-model="config.publishMode" class="w-full" @change="handleUpdate">
-              <el-option value="AUTO" label="自动公布(裁判判完即公布)" />
-              <el-option value="MANUAL" label="手动公布(导播台确认后公布)" />
-              <el-option value="DIRECTOR" label="导播台判定(裁判不判罚,导播台选胜负)" />
-            </el-select>
-            <p class="text-[10px] text-neutral-600 mt-1.5">赛段开始后仍可修改,新场次按新模式生效</p>
-          </div>
-
           <!-- 赛制预览 -->
           <div class="bg-black/50 border border-neutral-800 rounded-lg p-4">
             <div class="text-xs text-neutral-500 mb-2">赛制概览</div>
@@ -201,22 +190,14 @@
             </div>
 
             <!-- 晋级规则 -->
-            <div>
+            <div v-if="config.teamsCount === 4">
               <label class="text-xs text-neutral-500 mb-2 block">晋级规则</label>
               <div class="bg-black border border-neutral-700 rounded-lg p-4 space-y-3">
                 <!-- 季军仅在半决赛(4 队)出现;GUEST/种子相关配置在中间态处理 -->
-                <label v-if="config.teamsCount === 4" class="flex items-center justify-between">
+                <label class="flex items-center justify-between">
                   <span class="text-xs text-neutral-500">季军赛</span>
                   <input type="checkbox" v-model="config.playThirdPlace" class="accent-amber-500 w-4 h-4" @change="handleUpdate" />
                 </label>
-                <div>
-                  <label class="text-xs text-neutral-500 mb-2 block">结果公布模式</label>
-                  <el-select v-model="config.publishMode" class="w-full" @change="handleUpdate">
-                    <el-option value="AUTO" label="自动公布(裁判判完即公布)" />
-                    <el-option value="MANUAL" label="手动公布(导播台确认后公布)" />
-                    <el-option value="DIRECTOR" label="导播台判定(裁判不判罚,导播台选胜负)" />
-                  </el-select>
-                </div>
               </div>
             </div>
 
@@ -231,6 +212,17 @@
             <StageExitConfig :stage="localStage" />
           </template>
         </template>
+
+        <!-- 结果公布模式:赛段开始后仍可修改(自动/手动/导播台判定) -->
+        <div class="bg-black/50 border border-neutral-800 rounded-lg p-4">
+          <label class="text-xs text-neutral-500 mb-2 block">结果公布模式</label>
+          <el-select v-model="config.publishMode" class="w-full" @change="changePublishMode">
+            <el-option value="AUTO" label="自动公布(裁判判完即公布)" />
+            <el-option value="MANUAL" label="手动公布(导播台确认后公布)" />
+            <el-option value="DIRECTOR" label="导播台判定(裁判不判罚,导播台选胜负)" />
+          </el-select>
+          <p class="text-[10px] text-neutral-600 mt-1.5">开赛后仍可切换，已暂存的结果仍需导播台确认公布。</p>
+        </div>
       </div>
     </div>
   </div>
@@ -321,7 +313,7 @@ const parseConfig = () => {
       config.value.template = inferTemplate(config.value.teamsCount, config.value.advanceCount);
     }
     config.value.pairingMode = ko.pairingMode !== undefined ? ko.pairingMode : '';
-    if (ko.publishMode !== undefined) config.value.publishMode = ko.publishMode;
+    config.value.publishMode = ko.publishMode || parsed.publishMode || 'AUTO';
     if (ko.thirdPlaceMatch !== undefined) config.value.playThirdPlace = ko.thirdPlaceMatch;
     // 打分机制由赛制决定(淘汰赛=判胜负平),不是配置项:读回时也强制回正
     if (parsed.scoring) config.value.scoring = { ...parsed.scoring, type: 'WIN_LOSS_DRAW', matchMode: 'STANDARD' };
@@ -411,6 +403,15 @@ const selectTemplate = (template: KnockoutTemplate) => {
 };
 
 // 更新处理
+const changePublishMode = () => {
+  if (currentMode.value === ConfigMode.CREATE) return handleUpdate();
+  // 不重新序列化整套规则，避免默认值覆盖开赛后锁定的配置。
+  const rule = JSON.parse(props.stage.ruleConfig || '{}');
+  if (rule.knockout) rule.knockout.publishMode = config.value.publishMode;
+  else rule.publishMode = config.value.publishMode;
+  emit('update', { ...props.stage, ruleConfig: JSON.stringify(rule) });
+};
+
 const handleUpdate = () => {
   localStage.value.ruleConfig = serializeConfig();
   localStage.value.teamCountStart = config.value.teamsCount;

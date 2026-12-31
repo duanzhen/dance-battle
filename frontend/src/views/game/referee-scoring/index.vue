@@ -95,7 +95,7 @@
       <div class="flex-1 overflow-y-auto">
         <div class="p-4">
           <!-- 淘汰赛/擂台赛:中部判罚区,按选中场次状态展示(参考海选布局) -->
-          <div v-if="isKnockoutMode || isArenaMode" class="space-y-4">
+          <div v-if="isBattleMode || isArenaMode" class="space-y-4">
             <div
               v-if="roundSwitchFrozen && bestOf > 1"
               class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-xs font-bold text-amber-300"
@@ -133,7 +133,7 @@
                 <div class="bg-neutral-900 rounded-xl border border-neutral-800 p-4">
                   <div class="text-center mb-3">
                     <div class="text-[10px] text-neutral-500">本场判罚 · {{ selectedStageMatch.name }}</div>
-                    <div v-if="!isArenaMode && bestOf > 1" class="text-[10px] font-bold mt-1">
+                    <div v-if="stageMode === 'KNOCKOUT' && bestOf > 1" class="text-[10px] font-bold mt-1">
                       <span class="ml-2 font-mono">
                         <span class="text-neutral-400">BO{{ bestOf }} · 第{{ currentGame }}ROUND</span>
                         <span :class="isLeftRed ? 'text-red-400' : 'text-blue-400'">{{ seriesLeftWins }}</span>
@@ -172,7 +172,7 @@
                       <span class="break-words block max-w-[140px] mx-auto">{{ rightParticipant?.competitorName || '待定' }}</span>
                     </button>
                   </div>
-                  <p v-if="!isArenaMode" class="text-[9px] text-neutral-600 mt-2 text-center">判平局将自动新增一轮加赛</p>
+                  <p v-if="stageMode === 'KNOCKOUT'" class="text-[9px] text-neutral-600 mt-2 text-center">判平局将自动新增一轮加赛</p>
                   <p v-else class="text-[9px] text-neutral-600 mt-2 text-center">判平后擂主与挑战者均排到队尾，下一场与后续参赛者依次对战</p>
                 </div>
               </template>
@@ -210,13 +210,13 @@
                 </div>
               </div>
             </template>
-            <!-- 擂台赛:无进行中对决时等待导播台开启下一场 -->
-            <template v-else-if="isArenaMode">
+            <!-- 无场次时等待导播台开始 -->
+            <template v-else-if="isArenaMode || stageMode === 'FREE_MATCH'">
               <div class="text-center py-16">
                 <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-neutral-800 border border-neutral-700 flex items-center justify-center">
                   <span class="text-neutral-400 font-bold text-lg">⏸</span>
                 </div>
-                <p class="text-sm text-neutral-200 font-bold mb-1">当前对决已判完</p>
+                <p class="text-sm text-neutral-200 font-bold mb-1">{{ isArenaMode ? '当前对决已判完' : '暂无进行中的对战' }}</p>
                 <p class="text-xs text-neutral-500">等待导播台开始下一场对决</p>
               </div>
             </template>
@@ -894,7 +894,7 @@ const isDirectorMode = computed(() => publishMode.value === 'DIRECTOR');
 const isKnockoutJudging = computed(() => {
   return isStandard.value && !isPerCompetitor.value && participants.value.length === 2;
 });
-const isKnockoutMode = computed(() => stageMode.value === 'KNOCKOUT' && isStandard.value);
+const isBattleMode = computed(() => (stageMode.value === 'KNOCKOUT' || stageMode.value === 'FREE_MATCH') && isStandard.value);
 const sortedParticipants = computed(() => {
   const list = participants.value.slice().sort((a, b) => (a.displaySlotIndex || 0) - (b.displaySlotIndex || 0));
   // 上右下左:交换左右两名选手的展示位置(判定按钮/提交结果都跟着走,按人而不是按边)
@@ -910,6 +910,7 @@ const selectedOverview = computed(() => stageOverview.value.find((m) => m.id ===
 
 const modeLabel = computed(() => {
   if (isArenaMode.value) return '擂台判罚';
+  if (stageMode.value === 'FREE_MATCH') return '自由对抗判罚';
   if (isStandard.value) return '胜平负判定';
   if (isRanking.value) return '多维度打分';
   return '总分打分';
@@ -1662,7 +1663,7 @@ const applyData = (data: any) => {
   touched.value.clear();
   submitted.value = false;
   // 淘汰赛/擂台赛:自动跟随进行中场次;淘汰赛无进行中时自动选中下一场(待开始,等待导播台开启)
-  if (isKnockoutMode.value || isArenaMode.value) {
+  if (isBattleMode.value || isArenaMode.value) {
     if (matchId.value != null) {
       selectedMatchId.value = matchId.value;
     } else if (isArenaMode.value) {

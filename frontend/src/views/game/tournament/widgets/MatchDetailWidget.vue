@@ -774,7 +774,7 @@ const votePanelVisible = computed(() => props.showVotePanel === true && hasVoteD
 /** 手动公布模式且尚未公布:只显示裁判是否已判(√),不提前露出红蓝结果 */
 const manualPending = computed(() => {
   const d = matchDetail.value;
-  return !!d && String(d.publishMode || '').toUpperCase() === 'MANUAL' && d.status !== 'SETTLED';
+  return !!d && d.status !== 'SETTLED' && (d.publishMode === 'MANUAL' || (d.pendingPublish && !d.currentRoundGaming));
 });
 
 const voteText = (v: string | null | undefined) =>

@@ -34,6 +34,16 @@
           <div class="text-lg font-medium text-white">{{ config.format }}</div>
         </div>
 
+        <div class="bg-black/50 border border-neutral-800 rounded-lg p-4">
+          <label class="text-xs text-neutral-500 mb-2 block">结果公布模式</label>
+          <el-select v-model="config.publishMode" class="w-full" @change="handleUpdate">
+            <el-option value="AUTO" label="自动公布(裁判判完即公布)" />
+            <el-option value="MANUAL" label="手动公布(导播台确认后公布)" />
+            <el-option value="DIRECTOR" label="导播台判定(裁判不判罚,导播台选胜负)" />
+          </el-select>
+          <p class="text-[10px] text-neutral-600 mt-1.5">开赛后仍可切换，已暂存的结果仍需导播台确认公布。</p>
+        </div>
+
         <!-- 赛制说明 -->
         <div class="bg-black/50 border border-neutral-800 rounded-lg p-4 space-y-2">
           <div class="text-xs text-neutral-500 mb-1">赛制说明</div>
@@ -42,7 +52,7 @@
           </p>
           <ul class="text-[12px] text-neutral-400 leading-relaxed list-disc pl-5 space-y-1">
             <li>比赛中在<b class="text-neutral-200">手机导播台</b>点「添加对战」,选择两名选手生成一场比赛</li>
-            <li>导播台点「开始」后,裁判按胜负平正常判罚,系统记录每场的对战选手与结果</li>
+            <li>导播台点「开始」后,按所选公布模式判定胜负或平局</li>
             <li>赛段结束前,导播台点「选择晋级」手动勾选晋级者,<b class="text-neutral-200">人数不限</b></li>
             <li>未勾选的选手标记为淘汰;勾选顺序即下一赛段的种子顺序</li>
           </ul>
@@ -73,7 +83,7 @@ const emit = defineEmits<{
 
 const localStage = ref<StageData>({ ...props.stage });
 const currentMode = computed(() => props.mode || ConfigMode.INIT);
-const config = ref<FreeMatchConfig>({ format: 'BO1' });
+const config = ref<FreeMatchConfig>({ format: 'BO1', publishMode: 'AUTO' });
 
 /** 参赛人数(本赛段名单)与已记录对战数,只读展示 */
 const competitorCount = ref(0);
@@ -83,7 +93,7 @@ const parseConfig = () => {
   try {
     if (props.stage.ruleConfig) {
       const parsed = JSON.parse(props.stage.ruleConfig);
-      config.value = { format: parsed.format || 'BO1' };
+      config.value = { format: parsed.format || 'BO1', publishMode: parsed.publishMode || 'AUTO' };
     }
   } catch (e) {
     console.warn('Failed to parse ruleConfig:', e);
@@ -120,15 +130,11 @@ const handleUpdate = () => {
       return {};
     }
   })();
-  localStage.value.ruleConfig = JSON.stringify({
-    ...prev,
-    mode: 'FREE_MATCH',
-    format: config.value.format,
-    scoring: prev.scoring || { type: 'WIN_LOSS_DRAW', matchMode: 'STANDARD' }
-  });
-  localStage.value.teamCountStart = competitorCount.value;
-  // 晋级人数不限:0 表示不做限制,由导播台手动勾选
-  localStage.value.teamCountEnd = 0;
+  // 既有赛段只改公布模式，保留开赛后锁定的赛制、人数及其他规则。
+  if (currentMode.value === ConfigMode.CREATE) {
+    prev.format = config.value.format;
+  }
+  localStage.value.ruleConfig = JSON.stringify({ ...prev, publishMode: config.value.publishMode });
   emit('update', localStage.value);
 };
 

@@ -12,6 +12,7 @@ import com.dance.street.game.domain.bo.StageRefereeBo;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.ScoreEntryBo;
 import com.dance.street.game.domain.bo.TStageBo;
+import com.dance.street.game.domain.bo.TStageConfigBo;
 import com.dance.street.game.domain.vo.MatchResultVo;
 import com.dance.street.game.domain.vo.TStageVo;
 import com.dance.street.game.common.StageConstants;
@@ -380,6 +381,37 @@ class MatchResultStateFlowTest {
     }
 
     /** 暂无待公布结果时点「公布」应给出明确提示,而不是静默失败。 */
+    @Test
+    void switchKnockoutPublishModeDuringLiveMatch() {
+        Long tid = newTournament("开赛后切换判罚方式");
+        Long sid = newKnockoutStage(tid, "决赛", 2, 1, false, "AUTO").getId();
+        insertPending(tid, sid, "甲", "1", 1);
+        insertPending(tid, sid, "乙", "2", 2);
+        Long referee = assignReferee(tid, sid, "裁判");
+        stageService.startStage(sid);
+        Long mid = matchesOf(sid).get(0).getId();
+        matchResultService.startMatch(mid);
+        for (String mode : List.of("DIRECTOR", "MANUAL", "AUTO")) {
+            var patch = new TStageConfigBo();
+            patch.setId(sid);
+            patch.setStageMode("KNOCKOUT");
+            var rule = com.dance.street.game.common.SnowflakeJson.mapper()
+                .readTree(stageMapper.selectById(sid).getRuleConfig());
+            ((tools.jackson.databind.node.ObjectNode) rule.get("knockout")).put("publishMode", mode);
+            patch.setRuleConfig(rule.toString());
+            stageService.updateConfig(patch);
+            if ("DIRECTOR".equals(mode)) {
+                assertThrows(ServiceException.class, () -> vote(mid, referee, true));
+            } else if ("MANUAL".equals(mode)) {
+                vote(mid, referee, true);
+                assertNotNull(matchMapper.selectById(mid).getResultJson());
+            }
+        }
+        assertEquals(StageConstants.MATCH_GAMING, matchMapper.selectById(mid).getStatus());
+        matchResultService.publishResult(mid);
+        assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(mid).getStatus());
+    }
+
     @Test
     void publishWithoutPendingResultIsRejected() {
         Long tid = newTournament("无待公布结果");

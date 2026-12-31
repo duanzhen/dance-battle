@@ -181,7 +181,7 @@
                 本赛段为「导播台直接判定」：每场在下方场次卡片点「左胜 / 平 / 右胜」即可，裁判端不显示场次。
               </p>
               <p v-if="isFreeMatchStage" class="text-[10px] text-blue-400/70">
-                自由对抗:名单确定后点「开始赛段」即可;比赛中点「添加对战」选两名选手生成一场,裁判正常判罚,系统只记录对战与结果;结束前点「选择晋级」手动勾选晋级者(人数不限)。
+                自由对抗:名单确定后点「开始赛段」即可;比赛中点「添加对战」选两名选手生成一场,按所选公布模式判定结果;结束前点「选择晋级」手动勾选晋级者(人数不限)。
               </p>
               <p v-else class="text-[10px] text-blue-400/70">
                 <template v-if="currentStage.awaitingAdvancement && currentStage.skipConfirm">

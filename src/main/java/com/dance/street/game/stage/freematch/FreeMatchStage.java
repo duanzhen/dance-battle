@@ -38,11 +38,6 @@ public class FreeMatchStage extends AbstractBattleStage {
         // 自由对抗不预生成对阵,由导播台现场手动添加
     }
 
-    @Override
-    protected boolean supportsPublishControl() {
-        return false;
-    }
-
     /** 自由对抗手动添加一场对战(新场次保持 PENDING,由导播台显式开始)。 */
     @Transactional(rollbackFor = Exception.class)
     public Long createFreeMatch(Long stageId, Long competitorAId, Long competitorBId) {

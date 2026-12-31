@@ -8,6 +8,8 @@ import com.dance.street.game.domain.TTournament;
 import com.dance.street.game.domain.bo.FreeMatchBo;
 import com.dance.street.game.domain.bo.SubmitResultBo;
 import com.dance.street.game.domain.bo.TStageBo;
+import com.dance.street.game.domain.bo.TStageConfigBo;
+import org.dromara.common.core.exception.ServiceException;
 import com.dance.street.game.domain.vo.ArenaOverviewVo;
 import com.dance.street.game.domain.vo.TStageVo;
 import com.dance.street.game.common.StageConstants;
@@ -153,6 +155,45 @@ class ArenaFreeMatchFlowTest {
 
     private static String arenaRule() {
         return "{\"mode\":\"ARENA\",\"scoring\":{\"matchMode\":\"STANDARD\"}}";
+    }
+
+    @Test
+    void freeMatchSwitchesPublishModeAfterStart() {
+        Long tid = newTournament("自由对抗公布模式");
+        Long sid = newStage(tid, "自由对抗", "FREE_MATCH", 2, 0, freeMatchRule()).getId();
+        Long a = insertPending(tid, sid, "甲", "1", 1);
+        Long b = insertPending(tid, sid, "乙", "2", 2);
+        stageService.startStage(sid);
+        for (String mode : List.of("MANUAL", "DIRECTOR", "AUTO")) {
+            Long mid = freeMatchStageService.createFreeMatch(sid, a, b);
+            matchResultService.startMatch(mid);
+            var patch = new TStageConfigBo();
+            patch.setId(sid);
+            patch.setStageMode("FREE_MATCH");
+            var config = com.dance.street.game.common.SnowflakeJson.mapper()
+                .readTree(stageMapper.selectById(sid).getRuleConfig());
+            ((tools.jackson.databind.node.ObjectNode) config).put("publishMode", mode);
+            patch.setRuleConfig(config.toString());
+            stageService.updateConfig(patch);
+
+            var vote = new SubmitResultBo();
+            vote.setMatchId(mid);
+            vote.setRefereeId(101L);
+            vote.setOutcomes(Map.of(a, "WIN", b, "LOSS"));
+            if ("DIRECTOR".equals(mode)) {
+                assertThrows(ServiceException.class, () -> matchResultService.submitResult(vote));
+                assertEquals(StageConstants.MATCH_GAMING, matchMapper.selectById(mid).getStatus());
+                finishInPlace(mid);
+            } else {
+                matchResultService.submitResult(vote);
+                if ("MANUAL".equals(mode)) {
+                    assertEquals(StageConstants.MATCH_GAMING, matchMapper.selectById(mid).getStatus());
+                    matchResultService.publishResult(mid);
+                }
+            }
+            assertEquals(StageConstants.MATCH_SETTLED, matchMapper.selectById(mid).getStatus());
+            assertNull(matchMapper.selectById(mid).getResultJson());
+        }
     }
 
     private static String freeMatchRule() {

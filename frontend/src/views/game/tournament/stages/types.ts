@@ -94,6 +94,7 @@ export interface ArenaConfig {
 }
 
 export interface FreeMatchConfig {
+  publishMode: 'AUTO' | 'MANUAL' | 'DIRECTOR';
   /** 纯手动赛制:对手由线下抽签/指认,系统只记录对战与结果 */
   format: MatchFormat;
 }
